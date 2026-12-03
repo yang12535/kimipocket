@@ -26,3 +26,6 @@ signing.properties
 
 # 系统垃圾
 .DS_Store
+
+# Kotlin incremental diagnostics
+android/.kotlin/
