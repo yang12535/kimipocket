@@ -7,6 +7,15 @@ WebView 通过 `127.0.0.1` 访问内置的 `kimi web` 服务。
 
 ---
 
+<p align="center">
+  <img width="30%" alt="img_v3_02181_22509543-385f-41b0-b30f-58a6f2d9b09g" src="https://github.com/user-attachments/assets/d8c84742-da2d-4567-9dd7-15a8b32407ff" />
+  <img width="30%" alt="img_v3_02181_9fc041aa-1b1e-4e7d-adef-bea28f5ecd0g" src="https://github.com/user-attachments/assets/d2bd5292-bd88-413a-9a11-92b49590541f" />
+  <img width="30%" alt="img_v3_02181_36934123-2f71-469c-91eb-13b02e8485ag" src="https://github.com/user-attachments/assets/5d12c7c8-dde0-41e2-bbfd-6600fa3a9d6a" />
+</p>
+
+
+---
+
 ## 来着作者的bb「纯手工写/我不知道后面kimi会把这段仍哪里」:
 
 - 这个是我没事干的时候为朋友封装的，因为其电脑用的少，基本上时间都是在手机上，然后一天到晚依赖豆包，然后我就想封装个apk给他用，摆脱那个豆包「一天到晚给你发豆包的截图解释和各种东西谁受的了....」{主要是一天到晚听到豆包的那弱智发言就头疼
