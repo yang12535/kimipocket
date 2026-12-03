@@ -1,0 +1,37 @@
+{
+  "version": "0.5.0",
+  "versionCode": 10,
+  "engine": "2.8.1",
+  "runtimeVersion": 9,
+  "seedVersion": 8,
+  "builtDate": "2026-12-03",
+  "apkCertificateSha256": "541e2a1f2bf4ba86a12a2aaa2f0aee3684e79a689378ff8aea35c7469ba10d51",
+  "validation": {
+    "oauth_tests_passed": 6,
+    "android_tests_passed": 16,
+    "archive": {
+      "changed_entries": 940,
+      "unexpected_entries": [],
+      "seed_no_credentials": true,
+      "seed_hashes_registered": true
+    }
+  },
+  "assets": {
+    "kimipocket-0.5.0.apk": {
+      "sha256": "88b3775d620fd9bb004329d48535c1621a5eac5d33825c500df0e4388538a5b3",
+      "bytes": 92125842
+    },
+    "runtime-0.5.0.pkg": {
+      "sha256": "5bfd60d0895314c370ade714d0cfa06eb06381236966309dd040b4198451581f",
+      "bytes": 89846890
+    },
+    "kimihome-0.5.0.pkg": {
+      "sha256": "d6cb1fc6e5d21ed7abfa639e68f5629c57e3a1fbcfdf90f6b65c0538620b7b74",
+      "bytes": 9340
+    },
+    "kimipocket.apk": {
+      "sha256": "88b3775d620fd9bb004329d48535c1621a5eac5d33825c500df0e4388538a5b3",
+      "bytes": 92125842
+    }
+  }
+}

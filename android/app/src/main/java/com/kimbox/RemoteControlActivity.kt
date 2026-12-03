@@ -345,6 +345,7 @@ class RemoteControlActivity : Activity() {
         val tag = data.optString("tag").take(256).ifBlank { "rc-generic" }
         remoteSessionActive = true
         scheduleIdleClose()
+        if (AppVisibility.isVisible(this)) return
         TaskCompletionMonitor.ensureChannel(this)
         val click = Intent(this, RemoteControlActivity::class.java)
             .setData(Uri.parse(entryUrl))

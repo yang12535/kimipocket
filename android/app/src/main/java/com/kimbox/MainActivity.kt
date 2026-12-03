@@ -386,19 +386,9 @@ class MainActivity : Activity() {
 
         val notifications = getSystemService(android.app.NotificationManager::class.java)
         TaskCompletionMonitor.ensureChannel(this)
-        val resultChannel = notifications.getNotificationChannel(TaskCompletionMonitor.CHANNEL)
-        val notificationEnabled = notifications.areNotificationsEnabled() && resultChannel?.importance != android.app.NotificationManager.IMPORTANCE_NONE
-        val notificationLabel = when {
-            !notificationEnabled -> "已关闭"
-            (resultChannel?.importance ?: 0) < android.app.NotificationManager.IMPORTANCE_DEFAULT -> "静默"
-            (resultChannel?.importance ?: 0) < android.app.NotificationManager.IMPORTANCE_HIGH -> "普通提醒"
-            else -> "高优先级"
-        }
         val granted = isStoragePermissionGranted()
         sheet.group("权限",
-            Ui.row(this, p, "◉", "任务完成通知", "点此设置声音、振动与悬浮通知", inCard = true,
-                trailingView = Ui.pill(this, p, notificationLabel,
-                    if (notificationEnabled) p.ok else p.sub)) {
+            Ui.row(this, p, "◉", "任务完成通知", "点此设置通知、声音、振动与横幅提醒", inCard = true) {
                 sheet.dismiss()
                 val action = if (notifications.areNotificationsEnabled()) android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
                     else android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS

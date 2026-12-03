@@ -116,7 +116,7 @@ class TaskCompletionMonitor(private val context: Context, private val port: Int)
     }
 
     private fun notifyFinished(id: String, reason: String) {
-        if (closed) return
+        if (closed || AppVisibility.isVisible(context)) return
         val nm = context.getSystemService(NotificationManager::class.java)
         ensureChannel(context)
         val intent = Intent(context, MainActivity::class.java)
