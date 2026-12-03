@@ -1,0 +1,37 @@
+{
+  "version": "0.5.1",
+  "versionCode": 11,
+  "engine": "2.8.1",
+  "runtimeVersion": 9,
+  "seedVersion": 8,
+  "builtDate": "2026-12-03",
+  "apkCertificateSha256": "541e2a1f2bf4ba86a12a2aaa2f0aee3684e79a689378ff8aea35c7469ba10d51",
+  "validation": {
+    "android_tests_passed": 20,
+    "runtime_tests_passed": 4,
+    "rmx3700_original_failure_fixture_recovered": true,
+    "redmi_note_12_turbo_normal_upgrade_passed": true,
+    "health_checks_http_200": true,
+    "home_preserved_on_both_devices": true,
+    "runtime_and_seed_match_v0.5.0": true,
+    "seed_no_credentials": true
+  },
+  "assets": {
+    "kimipocket-0.5.1.apk": {
+      "sha256": "417036e0c6244d4c5392623671a94051c50010f737fac520f47d5cbce5772803",
+      "bytes": 92126718
+    },
+    "runtime-0.5.1.pkg": {
+      "sha256": "5bfd60d0895314c370ade714d0cfa06eb06381236966309dd040b4198451581f",
+      "bytes": 89846890
+    },
+    "kimihome-0.5.1.pkg": {
+      "sha256": "d6cb1fc6e5d21ed7abfa639e68f5629c57e3a1fbcfdf90f6b65c0538620b7b74",
+      "bytes": 9340
+    },
+    "kimipocket.apk": {
+      "sha256": "417036e0c6244d4c5392623671a94051c50010f737fac520f47d5cbce5772803",
+      "bytes": 92126718
+    }
+  }
+}

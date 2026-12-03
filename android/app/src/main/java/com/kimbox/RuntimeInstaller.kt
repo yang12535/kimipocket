@@ -101,13 +101,12 @@ object RuntimeInstaller {
             android.util.Log.w("kimbox", "runtime pre-flight failed: ${missing.first} missing/unreadable${if (missing.second) "/not executable" else ""}, re-extracting")
         }
 
-        // 只要 usr/ 还在就得先清：版本升级（marker 在）或上次清理失败的半截树
-        // （marker 已删但残留幸存，installed == null 也不能放过）。覆盖式解压会在
-        // 目录↔文件 翻转、agent 留下的外部符号链接上抛异常，也会和残留混出缝合怪引擎
+        // 旧树必须整体离开 usr/，否则覆盖式解压会在目录↔文件翻转、外部符号链接上出错，
+        // 并与残留混出缝合怪引擎。先原子改名到 cache 再尽力清理，避免内部异常条目卡住升级。
         if (usr.isDirectory) {
             KimiState.status = if (installed == null) "清理上次未完成的残留环境…" else "运行环境升级：正在清理旧环境…"
-            // 清不干净就别往上盖：残留 + 新解压 = 缝合怪引擎。中止后下次启动重走本路径重试
-            if (!deleteRecursivelyNoFollow(usr)) {
+            // 只有既不能改名又不能删除原路径才中止；cache 中的清理残留不参与引擎运行。
+            if (!retireRecursivelyNoFollow(usr, ctx.cacheDir)) {
                 throw IOException("旧环境清理不完整（可能有文件被占用），已中止；请重新打开 App 重试")
             }
         }
