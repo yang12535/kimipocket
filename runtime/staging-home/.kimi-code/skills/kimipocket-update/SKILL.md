@@ -5,7 +5,7 @@ description: |
   升级引擎（kimi-code 本体）、安装系统包（pkg/apt）、升级 APK，或说「更新」「升级」
   「update」「upgrade」时使用。也用于更新出故障时的自救指引。
 metadata:
-  version: "1.2.3"
+  version: "1.2.4"
 ---
 
 # 口袋Kimi：项目信息与更新指南
@@ -125,6 +125,14 @@ cp output.pdf /sdcard/Download/output.pdf
 如果用户想开启存储权限，引导他到 ⚙️ 设置 → 权限 → 手机存储 → 阅读风险警告后确认授权。
 
 ## 出故障时的自救顺序
+
+### `curl` 链接错误导致 `pkg` 不可用
+
+`pkg` 会先调用 `curl` 检查镜像；若 `curl` 因 `CANNOT LINK EXECUTABLE`、缺少动态库符号而无法启动，不要反复运行 `pkg` 或盲目重装。保留原始报错，用 `apt-cache policy` 核对相关包版本，并先跑 `apt-get -s install <包名>` 模拟；确认只修需要的包后，改用 `apt-get install <包名>` 绕过 `pkg` 的镜像检查。
+
+2026-11-16 的实际案例：`libcurl 8.23.0` 引用了旧 `libngtcp2 1.22.1` 没有的符号，`pkg install libngtcp2` 被坏掉的 `curl` 卡住；执行 `apt-get install -y libngtcp2` 将其升到 `1.26.0` 后恢复。这是案例而不是固定处方，其他链接错误须按实际缺失符号和依赖关系定位，最后运行 `curl --version` 验证。
+
+### 通用顺序
 
 1. 引擎起不来、界面报链接器/模块错误 → App 有**变砖自愈**，会自动重装运行环境，
    等它自己恢复即可（约 10~30 秒），登录态不受影响。

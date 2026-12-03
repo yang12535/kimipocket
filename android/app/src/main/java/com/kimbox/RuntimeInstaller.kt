@@ -19,12 +19,12 @@ import java.util.zip.GZIPInputStream
 object RuntimeInstaller {
 
     // 每次 runtime.pkg 内容变化时 +1，触发已装机型的重解压（不动 home/，不影响登录态）
-    private const val RUNTIME_VERSION = 8
+    private const val RUNTIME_VERSION = 9
 
     // home/ 种子文件版本号：当种子内容变化时 +1，触发已装机型的覆盖更新（仅限用户未修改的文件）。
     // 覆盖决策唯一依据：磁盘文件哈希 ∈ KNOWN_SEED_HASHES（已知官方发布哈希集合）。
     // .seedhash 文件仅作诊断参考，不作为覆盖授权依据。
-    private const val SEED_VERSION = 7
+    private const val SEED_VERSION = 8
 
     /**
      * 已知官方种子哈希表：path → 该文件在所有历史发布版中的 SHA-256 集合。
@@ -40,6 +40,8 @@ object RuntimeInstaller {
             "211e9e4317c4b5137883415199ecc6e265b7fcefedaa2913dc9ddca3d7fb2a97",
             // v0.3.0（少打扰；初始化步骤拆进 memory-init skill）
             "d2c9c91025a6e2d161acb9626b7e5f22fff2106f6ff1566cbedf9ae6cf1b60a1",
+            // v0.4.0-dev 后续（国产 ROM 通知限制与手动排查）
+            "d31583448ddf5ddd0a5d97fa877979defec171d2c237f85868f83a9c522b80e2",
         ),
         ".kimi-code/skills/memory-init/SKILL.md" to setOf(
             // v0.3.0（首发）
@@ -58,6 +60,8 @@ object RuntimeInstaller {
             "ca8f690b4b65003bfa54a89125b6136825ac1a2059d1f23e3cda806639fbbcde",
             // v0.3.0（设置入口改成悬浮按钮）
             "fb67fb8ebf99de0a9d2ac792370ed9a7d4bc3b268c7291352fbd369262db1561",
+            // v0.4.0-dev 后续（curl 动态库故障自救）
+            "9eb40f84f894c3df3af4568ecdbb12136ed768b5fd6f1796885a3402bca89062",
         ),
     )
 
