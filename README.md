@@ -21,7 +21,7 @@ WebView 通过 `127.0.0.1` 访问内置的 `kimi web` 服务。
 ```
 APK
 ├── assets/runtime.pkg       # gzip tar：从真实跑通的 Termux 环境抽取的最小运行时
-│                            #   (node + npm + bash/coreutils/git + kimi-code 2.4.1)
+│                            #   (node + npm + bash/coreutils/git + kimi-code 2.8.1)
 │                            #   + apt/dpkg 包管理器（清华源，81 个包）
 ├── assets/kimihome.pkg      # 初始 ~/.kimi-code（config.toml + region + 记忆模块提示词
 │                            #   AGENTS.md + kimipocket-update skill，无凭据）
@@ -56,6 +56,10 @@ APK
   纯侧载分发，不受 Play targetSdk 要求约束）。
 - **登录**：不烘凭据。kimi web 未登录时内置设备码页面（去登录/复制链接/设备码），
   授权方在任意设备打开链接、输入设备码完成授权，手机端自动轮询完成。
+- **OAuth 续期保护**：前台 Web 引擎退出时，先等待正在进行的续期及凭据保存（最多 105 秒）；
+  关闭模型目录启动/定时后台刷新，保留对话与账号信息读取时的按需续期。
+  应用私有日志只记录刷新 HTTP 状态、受限错误码及退出等待结果，不记录 token。
+  系统强杀、断电或服务端撤销凭据仍可能要求重新登录。
 - **工作目录**：`Android/data/com.kimbox/files/workspace`（外部应用私有目录，
   文件管理器/MTP 可见）；`HOME` 留在应用私有目录，凭据不外泄。
 
@@ -64,13 +68,12 @@ APK
 - **引擎认证**：`kimi web` 只绑 `127.0.0.1`，并启用内置 bearer token 认证
   （首启自动生成 `~/.kimi-code/server.token`，0600）。App 读取 token 后经
   URL fragment（`#token=...`）注入 WebView。fragment 不随 HTTP 请求发出，
-  不进网络请求与服务端日志；但注意：引擎启动 banner 会把 token 明文打印进
-  应用私有日志 `files/logs/kimi.log`（应用私有目录，非 root 读不到），
-  崩溃界面也会展示日志尾巴——截图分享前注意给 token 打码。
+  不进网络请求与服务端日志。App 在写入 `files/logs/kimi.log` 前会对已知 token
+  和启动 banner 做脱敏；原始凭据仍只保存在应用私有目录。分享诊断日志前仍应检查内容。
 - **端口固定 17234**（被占用时退随机端口）：WebView 的 localStorage 按
   scheme+host+port 隔离，固定端口保证引擎重启后 Web UI 的本地状态不丢。
 - **就绪探测带指纹**：不是"端口能连上就放行"，而是要求 `GET /api/v1/healthz`
-  返回 `ok`，避免误连占用端口的无关进程。
+  返回预期健康响应，避免误连占用端口的无关进程。
 - **明文流量**：`networkSecurityConfig` 全局禁明文，仅放行 `127.0.0.1`/`localhost`。
 - **WebView 收紧**：关闭 `file://`/`content://` 访问；站外链接一律交系统浏览器。
 - **剩余风险（明示）**：同机其他 App 若扫到端口并发起连接，没有 token 只能拿到
@@ -180,3 +183,23 @@ EOF
 - 引擎在 10 分钟窗口内累计崩溃 5 次后停止自动重启（防烧电死循环——能启动但反复
   被杀的场景也算在内），重新打开 App 即可再试；
   若是运行时损坏（链接器/模块错误），会触发自愈自动重解压，见上文「变砖自愈」
+
+## v0.5.0 发布准备与验证
+
+- Android：`versionCode=10`、`versionName=0.5.0`；内置 Kimi Code 固定为 2.8.1。
+- 运行时版本升至 9，种子版本为 8。按现有升级机制，安装后的首次启动会重新部署 `usr/`，
+  之前额外安装的 apt/npm 软件需要重装；`home/`、登录态、记忆与 workspace 保留。
+- OAuth 保护以 Node 加载钩子接入，不修改用户的引擎包文件；已验证 2.4.1 和 2.8.1。
+  后续自升级若引擎结构不再匹配，会记录 `unsupported_engine` 并保持引擎源码原样。
+  保护仅作用于 App 管理的 `kimi web`，终端手工启动的 CLI 不受此退出等待保护。
+- 本次准备 PR 的发布说明、已知限制及产物校验见 `releases/0.5.0.md` 和
+  `releases/0.5.0-assets.json`；合并并确认产物后再发布正式 Release。
+
+OAuth 回归测试（使用真实 npm bundle，模拟令牌轮换，不使用真实账号）：
+
+```bash
+# bundle 路径可用冒号分隔，建议同时传入 2.4.1 与 2.8.1 的 dist/main.mjs。
+KIMBOX_TEST_BUNDLES=/absolute/path/to/dist/main.mjs node --test runtime/tests/oauth-guard.test.mjs
+cd android
+./gradlew testDebugUnitTest assembleRelease
+```

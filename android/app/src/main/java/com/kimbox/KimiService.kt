@@ -67,7 +67,7 @@ class KimiService : Service() {
         startForegroundWithText(if (KimiState.running) "Kimi 运行中，点我打开" else KimiState.status)
         acquireWakeLock()
         if (intent?.action == ACTION_RESTART) {
-            // 通知栏「重启引擎」按钮：立即终止旧进程，等旧线程自然退出后启新的
+            // SIGTERM 让引擎先保存正在换发的 OAuth 凭据，再由旧线程交接新引擎。
             restartRequested = true
             stopped = true
             process?.destroy()
@@ -100,17 +100,21 @@ class KimiService : Service() {
         stopped = true
         val p = process
         process = null
+        val closingWakeLock = wakeLock
+        wakeLock = null
         if (p != null) {
             p.destroy()
             Thread {
                 try {
-                    if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly()
+                    // OAuth hook 最多等 105 秒，覆盖三次 30 秒请求及退避。
+                    if (!p.waitFor(110, TimeUnit.SECONDS)) p.destroyForcibly()
                 } catch (_: Throwable) {
                     try { p.destroyForcibly() } catch (_: Throwable) {}
+                } finally {
+                    closingWakeLock?.let { if (it.isHeld) it.release() }
                 }
             }.start()
-        }
-        wakeLock?.let { if (it.isHeld) it.release() }
+        } else closingWakeLock?.let { if (it.isHeld) it.release() }
         KimiState.running = false
         KimiState.url = null
         super.onDestroy()
@@ -391,6 +395,7 @@ class KimiService : Service() {
 
         val pb = ProcessBuilder(
             "${prefix.path}/bin/node",
+            "--import", "${prefix.path}/libexec/kimbox-oauth-guard.mjs",
             "${prefix.path}/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs",
             "web",
             "--port", port.toString(),
@@ -410,6 +415,10 @@ class KimiService : Service() {
         env["LANG"] = "C.UTF-8"
         env["TERM"] = "xterm-256color"
         env["SHELL"] = "${prefix.path}/bin/bash"
+        env["KIMBOX_OAUTH_GUARD"] = "1"
+        // 手机进程生命周期短；按需刷新保留，避免仅打开界面就后台轮换凭据。
+        env["KIMI_CODE_MODEL_CATALOG_REFRESH_ON_START"] = "0"
+        env["KIMI_CODE_MODEL_CATALOG_REFRESH_INTERVAL_MS"] = "0"
         pb.redirectErrorStream(true)
 
         val p = pb.start()

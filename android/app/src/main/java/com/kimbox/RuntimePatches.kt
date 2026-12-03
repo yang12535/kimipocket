@@ -11,6 +11,7 @@ object RuntimePatches {
     private val paths = listOf(
         "usr/libexec/kimbox-deb-rewrite.js",
         "usr/libexec/kimbox-deb-rewrite",
+        "usr/libexec/kimbox-oauth-guard.mjs",
         "usr/etc/apt/apt.conf.d/99-kimbox"
     )
 
