@@ -11,30 +11,26 @@
 </p>
 
 <p align="center">
-  <sub>只想用：看 <b>🚀 快速开始</b> ｜ 想自己编译：看 <b>🔨 构建</b></sub>
-</p>
-
-<p align="center">
-  <img width="30%" alt="截图 1" src="https://github.com/user-attachments/assets/d8c84742-da2d-4567-9dd7-15a8b32407ff" />
-  <img width="30%" alt="截图 2" src="https://github.com/user-attachments/assets/d2bd5292-bd88-413a-9a11-92b49590541f" />
-  <img width="30%" alt="截图 3" src="https://github.com/user-attachments/assets/5d12c7c8-dde0-41e2-bbfd-6600fa3a9d6a" />
+  <img width="28%" alt="截图 1" src="https://github.com/user-attachments/assets/d8c84742-da2d-4567-9dd7-15a8b32407ff" />
+  <img width="28%" alt="截图 2" src="https://github.com/user-attachments/assets/d2bd5292-bd88-413a-9a11-92b49590541f" />
+  <img width="28%" alt="截图 3" src="https://github.com/user-attachments/assets/5d12c7c8-dde0-41e2-bbfd-6600fa3a9d6a" />
 </p>
 
 ---
 
-## ✨ 特性
+## 特性
 
 | 特性 | 说明 |
 |:--|:--|
-| 📦 **单个 APK** | 运行时、初始配置与记忆模块全部内置，安装即用 |
-| 📱 **纯本地运行** | Agent 完全在手机本地运行，不需要 Tailscale 或公网服务器；WebView 通过 `127.0.0.1` 访问内置的 `kimi web` 服务 |
-| 🙈 **不依赖 Termux** | 内置 Termux 系运行时，但对用户不可见 |
-| 🔑 **不烘凭据** | APK 不含任何账号凭据；未登录时内置设备码页面，在任意设备打开链接并输入设备码即可授权 |
-| 🧠 **记忆模块** | 开箱即用，记忆库 `~/memory` 带来更好的跨会话体验 |
-| 🧰 **内置包管理** | 自带 apt/dpkg（清华镜像源），App 内可 `pkg install <包>` 装软件 |
-| 🩹 **变砖自愈** | 检测到运行时被破坏时自动重解压，登录态不受影响 |
+|  **单个 APK** | 运行时、初始配置与记忆模块全部内置，安装即用 |
+|  **纯本地运行** | Agent 完全在手机本地运行，不需要 Tailscale 或公网服务器；WebView 通过 `127.0.0.1` 访问内置的 `kimi web` 服务 |
+|  **不依赖 Termux** | 内置 Termux 系运行时，但对用户不可见 |
+|  **不烘凭据** | APK 不含任何账号凭据；未登录时内置设备码页面，在任意设备打开链接并输入设备码即可授权 |
+|  **记忆模块** | 开箱即用，记忆库 `~/memory` 带来更好的跨会话体验 |
+|  **内置包管理** | 自带 apt/dpkg（清华镜像源），App 内可 `pkg install <包>` 装软件 |
+|  **变砖自愈** | 检测到运行时被破坏时自动重解压，登录态不受影响 |
 
-## 🚀 快速开始
+## 快速开始
 
 1. **下载**：前往 [Releases](https://github.com/yang12535/kimipocket/releases/latest) 下载最新版 `kimipocket.apk`（它是带版本号的 `kimipocket-X.Y.Z.apk` 的稳定文件名副本）。
 2. **安装**：需要 Android 8.0 及以上，允许安装来自此来源的应用后完成安装。
@@ -76,7 +72,7 @@ APK
     └── BootReceiver         # 开机自启（尽力而为）
 ```
 
-## 🔬 关键技术点
+## 技术
 
 - **运行时来源**：不是从官方 bootstrap 闭门组装，而是从一台已验证能跑 kimi-code 的 Termux 手机上按 dpkg 依赖闭包抽取（`runtime/extract-phone-runtime.sh`，60 个包，233MB）。
 - **Prefix 补丁**：Termux 二进制硬编码 `/data/data/com.termux/...`。本应用包名 `com.kimbox`（与 `com.termux` 同为 10 字符），对全部文件做等长字节替换（`runtime/patch_runtime.py`），无需重新编译任何 Termux 包。
@@ -88,7 +84,7 @@ APK
 - **OAuth 续期保护**：前台 Web 引擎退出时，先等待正在进行的续期及凭据保存（最多 105 秒）；关闭模型目录启动/定时后台刷新，保留对话与账号信息读取时的按需续期。应用私有日志只记录刷新 HTTP 状态、受限错误码及退出等待结果，不记录 token。系统强杀、断电或服务端撤销凭据仍可能要求重新登录。
 - **工作目录**：`Android/data/com.kimbox/files/workspace`（外部应用私有目录，文件管理器/MTP 可见）；`HOME` 留在应用私有目录，凭据不外泄。
 
-## 🔒 安全边界
+## 安全
 
 - **引擎认证**：`kimi web` 只绑 `127.0.0.1`，并启用内置 bearer token 认证（首启自动生成 `~/.kimi-code/server.token`，0600）。App 读取 token 后经 URL fragment（`#token=...`）注入 WebView。fragment 不随 HTTP 请求发出，不进网络请求与服务端日志。App 在写入 `files/logs/kimi.log` 前会对已知 token 和启动 banner 做脱敏；原始凭据仍只保存在应用私有目录。分享诊断日志前仍应检查内容。
 - **端口固定 17234**（被占用时退随机端口）：WebView 的 localStorage 按 scheme+host+port 隔离，固定端口保证引擎重启后 Web UI 的本地状态不丢。
@@ -101,7 +97,7 @@ APK
 > [!CAUTION]
 > root 机 / 调试桥（adb）下以上假设全部失效，**不要在已 root 的设备上放重要凭据**。
 
-## 🔨 构建
+## 构建
 
 ### 1. 运行时包（可选——也可以直接下载）
 
@@ -156,20 +152,20 @@ EOF
 > [!WARNING]
 > **升级安装要求签名一致**——换签名后旧用户必须卸载重装（数据会丢），正式发布后请固定使用同一 keystore。
 
-## 🔄 升级与数据保留
+## 升级与数据保留
 
 - **覆盖安装（同签名）**：只动 `usr/`（运行时）；`home/`（登录态、配置、记忆库 `~/memory`）与 `workspace/`（产出物）都保留。初始配置只在缺失时写入，升级永不覆盖已登录状态。
 - **运行时升级**：APK 内 `runtime.pkg` 变化时（`RUNTIME_VERSION` +1），下次启动会清空 `usr/` 全新解压，不动 `home/`。注意：之前用 apt/pkg 装的软件包会丢，需要重装；agent 用 npm 自升级的引擎同理会被打包版本覆盖。
 - **引擎自升级**：环境里有完整 npm + apt，理论上 agent 可以执行 `npm i -g @moonshot-ai/kimi-code` 原地升级自身，`pkg install` 补系统依赖——这也是保留 `home/` 的另一个原因。
 - ⚠️ **签名谱系（重要）**：v0.2.0 起更换了签名证书（旧 keystore 口令丢失作废）。旧证书 SHA-256：`8d145982…341e3`（v0.1.x）；新证书 SHA-256：`541e2a1f…0d51`（v0.2.0+）。**从 v0.1.x 升级必须先卸载再装**——卸载会清掉应用数据：登录态要重新授权；workspace 里的文件先备份（卸载前连电脑拉取 `Android/data/com.kimbox/files/workspace`，或让 Kimi 先复制到 `Download/下载` 目录）。新谱系内（v0.2.0 起）覆盖安装一切保留。
 
-## 🚢 发版约定
+## 发版约定
 
 - 版本提升：`versionCode` +1、`versionName` 跟上；`runtime.pkg` 内容变了就把 `RUNTIME_VERSION` +1（触发已装机重解压，home 保留）；种子 home 内容变了把 `SEED_VERSION` +1（老装机迁移新种子，用户改过的文件不覆盖）。
 - **Release 简介标签**：简介开头的 `[标签]` 会被 App 的「设置 → 检查更新」解析展示（启动时自动拉取，有新版时齿轮亮红点，用户点开看过即消）。常用标签：`[apk底层更新-只能从更新升级]`（必须装新 APK）、`[固定升级版本-可自行升级]`、`[agents.md更新]`。标签只影响展示分类，不阻断任何流程。
 - Release 资产：`kimipocket-X.Y.Z.apk` + `kimipocket.apk`（稳定名副本）+ `runtime-X.Y.Z.pkg` + `kimihome-X.Y.Z.pkg`，简介附 SHA-256。
 
-## ⚠️ 已知坑 / TODO
+## 已知坑 / TODO
 
 - 工作目录在 /sdcard（FUSE，noexec、不支持符号链接/chmod）：解释器方式运行（`node xx.js`、`bash xx.sh`）不受影响，直接 `./二进制` 不行；git 基本可用
 - Android 12+ phantom process killer：若引擎频繁被杀，`adb shell settings put global settings_enable_monitor_phantom_procs false`
