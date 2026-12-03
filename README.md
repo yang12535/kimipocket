@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <img width="28%" alt="截图 1" src="https://github.com/user-attachments/assets/d8c84742-da2d-4567-9dd7-15a8b32407ff" />
-  <img width="28%" alt="截图 2" src="https://github.com/user-attachments/assets/d2bd5292-bd88-413a-9a11-92b49590541f" />
-  <img width="28%" alt="截图 3" src="https://github.com/user-attachments/assets/5d12c7c8-dde0-41e2-bbfd-6600fa3a9d6a" />
+  <img width="28%" alt="口袋Kimi 会话首页" src="https://github.com/user-attachments/assets/d8c84742-da2d-4567-9dd7-15a8b32407ff" />
+  <img width="28%" alt="设置、本机终端与远程控制入口" src="https://github.com/user-attachments/assets/d2bd5292-bd88-413a-9a11-92b49590541f" />
+  <img width="28%" alt="远程控制页面" src="https://github.com/user-attachments/assets/5d12c7c8-dde0-41e2-bbfd-6600fa3a9d6a" />
 </p>
 
 ---
@@ -22,17 +22,20 @@
 
 | 特性 | 说明 |
 |:--|:--|
-|  **单个 APK** | 运行时、初始配置与记忆模块全部内置，安装即用 |
-|  **纯本地运行** | Agent 完全在手机本地运行，不需要 Tailscale 或公网服务器；WebView 通过 `127.0.0.1` 访问内置的 `kimi web` 服务 |
-|  **不依赖 Termux** | 内置 Termux 系运行时，但对用户不可见 |
-|  **不烘凭据** | APK 不含任何账号凭据；未登录时内置设备码页面，在任意设备打开链接并输入设备码即可授权 |
-|  **记忆模块** | 开箱即用，记忆库 `~/memory` 带来更好的跨会话体验 |
-|  **内置包管理** | 自带 apt/dpkg（清华镜像源），App 内可 `pkg install <包>` 装软件 |
-|  **变砖自愈** | 检测到运行时被破坏时自动重解压，登录态不受影响 |
+| **单个 APK** | 运行时、初始配置与记忆模块全部内置，安装即用 |
+| **纯本地运行** | Agent 完全在手机本地运行，不需要 Tailscale 或公网服务器；WebView 通过 `127.0.0.1` 访问内置的 `kimi web` 服务 |
+| **不依赖 Termux** | 内置 Termux 系运行时，但对用户不可见 |
+| **不含账号凭据** | APK 不含任何账号凭据；未登录时内置设备码页面，在任意设备打开链接并输入设备码即可授权 |
+| **记忆模块** | 开箱即用，记忆库 `~/memory` 带来更好的跨会话体验 |
+| **内置包管理** | 自带 apt/dpkg（清华镜像源），App 内可 `pkg install <包>` 装软件 |
+| **本机终端与相机** | 提供原生本机终端；选择文件时可唤起系统相机拍照 |
+| **远程控制** | 内置 RC 入口，可开启本机被控，从其他设备控制手机上的 Kimi |
+| **任务完成通知** | App 可见时减少打扰，后台任务完成时按系统通知渠道提醒 |
+| **变砖自愈** | 检测到运行时被破坏时自动重新部署，登录态不受影响 |
 
 ## 快速开始
 
-1. **下载**：前往 [Releases](https://github.com/yang12535/kimipocket/releases/latest) 下载最新版 `kimipocket.apk`（它是带版本号的 `kimipocket-X.Y.Z.apk` 的稳定文件名副本）。
+1. **下载**：[直接下载最新版 `kimipocket.apk`](https://github.com/yang12535/kimipocket/releases/latest/download/kimipocket.apk)，也可以前往 [Releases](https://github.com/yang12535/kimipocket/releases) 选择其他版本。
 2. **安装**：需要 Android 8.0 及以上，允许安装来自此来源的应用后完成安装。
 3. **打开**：首次启动会自动部署内置运行时，界面会显示部署进度。
 4. **登录**：未登录时按页面提示，在任意设备打开链接并输入设备码完成授权，手机端会自动轮询完成登录。
@@ -44,7 +47,7 @@
 
 ---
 
-## 💬 来自作者的 bb
+## 来自作者的 bb
 
 > 「纯手工写/我不知道后面kimi会把这段扔哪里」
 
@@ -55,7 +58,7 @@
 
 ---
 
-## 🧩 架构
+## 架构
 
 ```text
 APK
@@ -68,7 +71,9 @@ APK
     ├── KimiService          # 前台服务：解压 runtime → 起 kimi web(127.0.0.1:17234)
     │                        #   + 变砖自愈（检测到运行时被破坏自动重解压，不动登录态）
     ├── RuntimeInstaller     # .pkg 解压器（符号链接/可执行位保留，路径逃逸防护）
-    ├── MainActivity         # WebView 壳 + 首次部署进度 + 文件选择器
+    ├── MainActivity         # WebView 壳 + 首次部署进度 + 文件选择器/系统相机
+    ├── TerminalActivity     # 原生本机终端
+    ├── RemoteControlActivity # RC 远程控制入口
     └── BootReceiver         # 开机自启（尽力而为）
 ```
 
@@ -78,7 +83,7 @@ APK
 - **Prefix 补丁**：Termux 二进制硬编码 `/data/data/com.termux/...`。本应用包名 `com.kimbox`（与 `com.termux` 同为 10 字符），对全部文件做等长字节替换（`runtime/patch_runtime.py`），无需重新编译任何 Termux 包。
 - **termux-exec**：启动引擎时必须 `LD_PRELOAD=$PREFIX/lib/libtermux-exec.so`，否则 `#!/usr/bin/env node` 之类的 shebang 在 Android 上无法执行。
 - **包管理器**：内置 apt/dpkg（清华镜像源），App 内可 `pkg install <包>` 装软件。deb 内的路径硬编码 `com.termux`，由 `DPkg::Pre-Install-Pkgs` 钩子（`usr/libexec/kimbox-deb-rewrite`）在 dpkg 解包前等长重写为 `com.kimbox`——apt 下载时已按签名索引校验 deb 哈希，重写发生在校验之后，不破坏安全模型。首次 `pkg upgrade` 会刷新全部 81 个包（打包时点与源有几天版本差），属正常现象。
-- **变砖自愈**：agent 有能力改坏自家运行时（比如手工下载 Termux bootstrap 覆盖系统库——真实发生过，见 issue #1）。引擎崩溃时 KimiService 读日志尾巴，命中链接器/模块加载错误特征（`CANNOT LINK EXECUTABLE` 等）则自动删除 `usr/` 重解压，`home/` 登录态不动；每次服务运行只自愈一次，防死循环。已经过破坏性测试（删掉 libcrypto.so.3 后约 10 秒自动恢复）。
+- **变砖自愈**：agent 有能力改坏自家运行时（比如手工下载 Termux bootstrap 覆盖系统库——真实发生过，见 [issue #1](https://github.com/yang12535/kimipocket/issues/1)）。引擎崩溃时 KimiService 读日志尾巴，命中链接器/模块加载错误特征（`CANNOT LINK EXECUTABLE` 等）则把旧 `usr/` 移到缓存区并重新部署，`home/` 登录态不动；每次服务运行只自愈一次，防死循环。已经过破坏性测试（删掉 libcrypto.so.3 后约 10 秒自动恢复）。
 - **targetSdk 28**：规避 Android 10+ 对应用私有目录 exec 的限制（与 Termux 同策略；纯侧载分发，不受 Play targetSdk 要求约束）。
 - **登录**：不烘凭据。kimi web 未登录时内置设备码页面（去登录/复制链接/设备码），授权方在任意设备打开链接、输入设备码完成授权，手机端自动轮询完成。
 - **OAuth 续期保护**：前台 Web 引擎退出时，先等待正在进行的续期及凭据保存（最多 105 秒）；关闭模型目录启动/定时后台刷新，保留对话与账号信息读取时的按需续期。应用私有日志只记录刷新 HTTP 状态、受限错误码及退出等待结果，不记录 token。系统强杀、断电或服务端撤销凭据仍可能要求重新登录。
@@ -101,7 +106,7 @@ APK
 
 ### 1. 运行时包（可选——也可以直接下载）
 
-不想从头做运行时，可直接从 Releases 页面下载 `runtime.pkg` / `kimihome.pkg`，放到 `android/app/src/main/assets/` 即可跳到第 2 步。
+不想从头做运行时，可从 Releases 下载 `runtime-X.Y.Z.pkg` 和 `kimihome-X.Y.Z.pkg`，分别重命名为 `runtime.pkg`、`kimihome.pkg` 后放到 `android/app/src/main/assets/`，即可跳到第 2 步。
 
 <details>
 <summary>从零制作（需要一台已跑通 kimi-code 的 Termux 手机 + ssh 访问）</summary>
@@ -155,9 +160,9 @@ EOF
 ## 升级与数据保留
 
 - **覆盖安装（同签名）**：只动 `usr/`（运行时）；`home/`（登录态、配置、记忆库 `~/memory`）与 `workspace/`（产出物）都保留。初始配置只在缺失时写入，升级永不覆盖已登录状态。
-- **运行时升级**：APK 内 `runtime.pkg` 变化时（`RUNTIME_VERSION` +1），下次启动会清空 `usr/` 全新解压，不动 `home/`。注意：之前用 apt/pkg 装的软件包会丢，需要重装；agent 用 npm 自升级的引擎同理会被打包版本覆盖。
+- **运行时升级**：APK 内 `runtime.pkg` 变化时（`RUNTIME_VERSION` +1），下次启动会把旧 `usr/` 移到缓存区并全新解压，不动 `home/`。注意：之前用 apt/pkg 装的软件包会丢，需要重装；agent 用 npm 自升级的引擎同理会被打包版本覆盖。
 - **引擎自升级**：环境里有完整 npm + apt，理论上 agent 可以执行 `npm i -g @moonshot-ai/kimi-code` 原地升级自身，`pkg install` 补系统依赖——这也是保留 `home/` 的另一个原因。
-- ⚠️ **签名谱系（重要）**：v0.2.0 起更换了签名证书（旧 keystore 口令丢失作废）。旧证书 SHA-256：`8d145982…341e3`（v0.1.x）；新证书 SHA-256：`541e2a1f…0d51`（v0.2.0+）。**从 v0.1.x 升级必须先卸载再装**——卸载会清掉应用数据：登录态要重新授权；workspace 里的文件先备份（卸载前连电脑拉取 `Android/data/com.kimbox/files/workspace`，或让 Kimi 先复制到 `Download/下载` 目录）。新谱系内（v0.2.0 起）覆盖安装一切保留。
+- **签名谱系（重要）**：v0.2.0 起更换了签名证书（旧 keystore 口令丢失作废）。旧证书 SHA-256：`8d145982…341e3`（v0.1.x）；新证书 SHA-256：`541e2a1f…0d51`（v0.2.0+）。**从 v0.1.x 升级必须先卸载再装**——卸载会清掉应用数据：登录态要重新授权；workspace 里的文件先备份（卸载前连电脑拉取 `Android/data/com.kimbox/files/workspace`，或让 Kimi 先复制到 `Download/下载` 目录）。新谱系内（v0.2.0 起）覆盖安装一切保留。
 
 ## 发版约定
 
@@ -170,23 +175,23 @@ EOF
 - 工作目录在 /sdcard（FUSE，noexec、不支持符号链接/chmod）：解释器方式运行（`node xx.js`、`bash xx.sh`）不受影响，直接 `./二进制` 不行；git 基本可用
 - Android 12+ phantom process killer：若引擎频繁被杀，`adb shell settings put global settings_enable_monitor_phantom_procs false`
 - 国产 ROM 杀后台：需把 App 加入电池优化白名单/自启动白名单
-- node-pty 未打包（npm 可选依赖），Web 终端功能暂缺
+- node-pty 未打包（npm 可选依赖），Web 终端功能暂缺；App 内原生本机终端不受影响
+- root 下手工替换引擎可能留下 App 无法逐条删除的 SELinux 标签；v0.5.1 起会先移动整个旧目录，遇到此问题直接覆盖安装新版，不要清除应用数据
 - 不要手工 `dpkg -i` 装网上下载的 deb：这会绕过 `DPkg::Pre-Install-Pkgs` 路径重写钩子，deb 里硬编码的 `com.termux` 路径没被改写，安装会失败。装包只走 `pkg` / `apt`
 - 引擎在 10 分钟窗口内累计崩溃 5 次后停止自动重启（防烧电死循环——能启动但反复被杀的场景也算在内），重新打开 App 即可再试；若是运行时损坏（链接器/模块错误），会触发自愈自动重解压，见上文「变砖自愈」
 
 <details>
-<summary>🧪 v0.5.0 发布准备与验证</summary>
+<summary>v0.5.x 发布与验证记录</summary>
 
-- Android：`versionCode=10`、`versionName=0.5.0`；内置 Kimi Code 固定为 2.8.1。
-- 运行时版本升至 9，种子版本为 8。按现有升级机制，安装后的首次启动会重新部署 `usr/`，之前额外安装的 apt/npm 软件需要重装；`home/`、登录态、记忆与 workspace 保留。
-- OAuth 保护以 Node 加载钩子接入，不修改用户的引擎包文件；已验证 2.4.1 和 2.8.1。后续自升级若引擎结构不再匹配，会记录 `unsupported_engine` 并保持引擎源码原样。保护仅作用于 App 管理的 `kimi web`，终端手工启动的 CLI 不受此退出等待保护。
-- 本次准备 PR 的发布说明、已知限制及产物校验见 `releases/0.5.0.md` 和 `releases/0.5.0-assets.json`；合并并确认产物后再发布正式 Release。
+- 当前版本为 v0.5.1：`versionCode=11`，内置 Kimi Code 2.8.1，运行时版本 9，种子版本 8。
+- v0.5.0 遇到 root 手工替换引擎留下的异常 SELinux 标签时，可能卡在“旧环境清理不完整”；v0.5.1 已改为先移动整个旧目录，普通未 root 用户通常不会遇到该问题。
+- 20 项 Android 单元测试与 4 项运行时 Node 测试通过；RMX3700 原始故障重放、Redmi Note 12 Turbo 正常覆盖升级均通过，健康接口为 HTTP 200，登录数据保留。
+- 完整发布说明、限制和产物校验见 [`releases/0.5.1.md`](releases/0.5.1.md) 与 [`releases/0.5.1-assets.json`](releases/0.5.1-assets.json)。
 
-OAuth 回归测试（使用真实 npm bundle，模拟令牌轮换，不使用真实账号）：
+本次验证使用的命令：
 
 ```bash
-# bundle 路径可用冒号分隔，建议同时传入 2.4.1 与 2.8.1 的 dist/main.mjs。
-KIMBOX_TEST_BUNDLES=/absolute/path/to/dist/main.mjs node --test runtime/tests/oauth-guard.test.mjs
+node --test runtime/tests/*.test.mjs
 cd android
 ./gradlew testDebugUnitTest assembleRelease
 ```
