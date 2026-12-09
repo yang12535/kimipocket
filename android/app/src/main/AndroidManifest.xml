@@ -34,6 +34,31 @@
             </intent-filter>
         </activity>
 
+        <!-- 系统分享接收：单文件与多文件都只保存到「文件中转站」，不自动上传 -->
+        <activity
+            android:name=".ShareReceiveActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/ShareTheme"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- 中转站文件的出口：只放行 files/staging 下的普通文件，供 WebView 上传读取 -->
+        <provider
+            android:name=".StagingProvider"
+            android:authorities="${applicationId}.staging"
+            android:exported="false" />
+
         <!-- 拍照临时文件的出口：只放行 cache 里专用的相机目录，靠 Intent 一次性授权给相机 App 写入 -->
         <provider
             android:name=".CameraCaptureProvider"
