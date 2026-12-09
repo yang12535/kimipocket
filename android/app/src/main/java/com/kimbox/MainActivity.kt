@@ -365,6 +365,8 @@ class MainActivity : Activity() {
         val provCount = try {
             Providers.load(ConfigToml.parse(Providers.configFile(File(filesDir, "home")).readText()))
         } catch (_: Exception) { emptyList() }
+        val staged = StagingArea.list(this)
+        val stagedBytes = StagingArea.totalSize(staged)
         sheet.group("模型",
             Ui.row(this, p, "◇", "供应商与模型",
                 if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
@@ -379,6 +381,12 @@ class MainActivity : Activity() {
             },
             Ui.row(this, p, "⇄", "远程控制", "控制本机，或打开同账号的其他设备", inCard = true) {
                 sheet.dismiss(); remoteControl.show()
+            },
+            Ui.row(this, p, "⇪", "文件中转站",
+                if (staged.isEmpty()) "收纳从其他 App 分享来的文件"
+                else "${staged.size} 个文件 · ${Ui.formatSize(stagedBytes)}",
+                inCard = true) {
+                sheet.dismiss(); showStagingManager()
             },
             Ui.row(this, p, "⇩", "导出文件", "把 ~/exports 里的文件存到手机", inCard = true) {
                 sheet.dismiss(); showExportDialog()
@@ -750,7 +758,7 @@ class MainActivity : Activity() {
         val p = palette
         val sheet = Ui.Sheet(this, p, "导出文件", "选一个文件，再选保存位置")
         for (f in files.sortedByDescending { it.lastModified() }) {
-            sheet.add(Ui.row(this, p, "▤", f.name, formatSize(f.length())) {
+            sheet.add(Ui.row(this, p, "▤", f.name, Ui.formatSize(f.length())) {
                 sheet.dismiss(); launchExportPicker(f)
             })
         }
@@ -758,10 +766,114 @@ class MainActivity : Activity() {
         sheet.show()
     }
 
-    private fun formatSize(n: Long): String = when {
-        n < 1024 -> "$n B"
-        n < 1024 * 1024 -> "%.1f KB".format(n / 1024.0)
-        else -> "%.1f MB".format(n / 1024.0 / 1024.0)
+    // ── 文件中转站 ──────────────────────────────────────────
+
+    private fun showStagingManager() {
+        val p = palette
+        val files = StagingArea.list(this)
+        val bytes = StagingArea.totalSize(files)
+        val sheet = Ui.Sheet(this, p, "文件中转站",
+            if (files.isEmpty()) "从其他 App 分享文件到口袋Kimi，会先保存在这里"
+            else "${files.size} 个文件 · 共 ${Ui.formatSize(bytes)}；上传后仍会保留")
+        sheet.maxBodyHeight(0.6f)
+        if (files.isEmpty()) {
+            sheet.add(TextView(this).apply {
+                text = "还没有文件。\n\n" +
+                    "在相册、文件管理器等 App 中选择文件，分享到「口袋Kimi」，就会暂存在这里。\n\n" +
+                    "回到本机或内置远程控制对话，点击添加文件时选择「文件中转站」即可上传。"
+                textSize = 14f
+                setTextColor(p.sub)
+                setLineSpacing(dp(3).toFloat(), 1f)
+                setPadding(dp(14), dp(12), dp(14), dp(14))
+                background = Ui.rounded(p.surface, dp(14).toFloat())
+            }, topMarginDp = 4)
+            sheet.addFooter(Ui.button(this, p, "关闭", primary = true) { sheet.dismiss() })
+        } else {
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
+            for (f in files) {
+                sheet.add(Ui.row(this, p, "▤", f.name,
+                    "${Ui.formatSize(f.length())} · ${fmt.format(java.util.Date(f.lastModified()))}") {
+                    sheet.dismiss()
+                    showStagedFileActions(f)
+                }, topMarginDp = 4)
+            }
+            sheet.addFooter(Ui.buttonRow(this,
+                Ui.button(this, p, "清空全部", primary = false) {
+                    sheet.dismiss(); confirmClearStaging(files)
+                },
+                Ui.button(this, p, "关闭", primary = true) { sheet.dismiss() }))
+        }
+        sheet.add(Ui.footnote(this, p,
+            "删除中转站文件不会影响工作区、会话附件或其他 App 数据"), topMarginDp = 12)
+        sheet.show()
+    }
+
+    private fun showStagedFileActions(file: File) {
+        if (!file.isFile) {
+            Toast.makeText(this, "文件已不存在", Toast.LENGTH_SHORT).show()
+            showStagingManager()
+            return
+        }
+        val p = palette
+        val sheet = Ui.Sheet(this, p, file.name, Ui.formatSize(file.length()))
+        sheet.add(TextView(this).apply {
+            text = file.absolutePath
+            textSize = 12.5f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(p.text)
+            setTextIsSelectable(true)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = Ui.rounded(p.surface, dp(12).toFloat())
+        }, topMarginDp = 10)
+        val copy = Ui.button(this, p, "复制路径", primary = false) {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(
+                android.content.ClipData.newPlainText("文件路径", file.absolutePath))
+            sheet.dismiss()
+            Toast.makeText(this, "路径已复制，可粘贴给本机 Agent", Toast.LENGTH_SHORT).show()
+            showStagingManager()
+        }
+        val delete = Ui.button(this, p, "删除", primary = false) {
+            sheet.dismiss()
+            confirmDeleteStaged(file)
+        }
+        delete.background = Ui.rounded(p.danger, dp(12).toFloat())
+        delete.setTextColor(Color.WHITE)
+        sheet.addFooter(Ui.buttonRow(this, copy, delete))
+        sheet.addFooter(Ui.button(this, p, "返回", primary = true) {
+            sheet.dismiss()
+            showStagingManager()
+        })
+        sheet.dialog.setOnCancelListener { showStagingManager() }
+        sheet.show()
+    }
+
+    private fun confirmDeleteStaged(file: File) {
+        Ui.confirm(this, palette, "删除文件",
+            "从文件中转站删除「${file.name}」？\n\n" +
+                "只会删除中转站里的这个文件，不影响工作区、会话附件或其他 App 的数据。",
+            "删除") {
+            val deleted = StagingArea.delete(this, file)
+            Toast.makeText(this,
+                if (deleted) "已删除 ${file.name}" else "文件已不存在或无法删除",
+                Toast.LENGTH_SHORT).show()
+            showStagingManager()
+        }
+    }
+
+    private fun confirmClearStaging(files: List<File>) {
+        val bytes = StagingArea.totalSize(files)
+        Ui.confirm(this, palette, "清空中转站",
+            "将删除中转站里的 ${files.size} 个文件（共 ${Ui.formatSize(bytes)}）。\n\n" +
+                "不影响工作区、会话附件或其他 App 的数据；已上传到会话的文件也不受影响。",
+            "清空") {
+            val result = StagingArea.clear(this)
+            val message = if (result.failed > 0) {
+                "已删除 ${result.deleted} 个，${result.failed} 个未能删除"
+            } else "已清空中转站"
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            showStagingManager()
+        }
     }
 
     private fun launchExportPicker(file: File) {
