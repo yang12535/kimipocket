@@ -29,6 +29,7 @@
 | **记忆模块** | 开箱即用，记忆库 `~/memory` 带来更好的跨会话体验 |
 | **内置包管理** | 自带 apt/dpkg（清华镜像源），App 内可 `pkg install <包>` 装软件 |
 | **本机终端与相机** | 提供原生本机终端；选择文件时可唤起系统相机拍照 |
+| **分享接收与文件中转站** | 从相册、文件管理器分享文件到口袋Kimi，暂存在 App 私有目录，回到本机或内置 RC 对话即可选用上传 |
 | **远程控制** | 内置 RC 入口，可开启本机被控，从其他设备控制手机上的 Kimi |
 | **任务完成通知** | App 可见时减少打扰，后台任务完成时按系统通知渠道提醒 |
 | **变砖自愈** | 检测到运行时被破坏时自动重新部署，登录态不受影响 |
@@ -80,6 +81,8 @@ APK
     ├── MainActivity         # WebView 壳 + 首次部署进度 + 文件选择器/系统相机
     ├── TerminalActivity     # 原生本机终端
     ├── RemoteControlActivity # RC 远程控制入口
+    ├── ShareReceiveActivity # 接收系统分享，原子写入 files/staging
+    ├── StagingProvider      # 中转站文件的只读 content:// 出口
     └── BootReceiver         # 开机自启（尽力而为）
 ```
 
@@ -181,6 +184,7 @@ EOF
 - 工作目录在 /sdcard（FUSE，noexec、不支持符号链接/chmod）：解释器方式运行（`node xx.js`、`bash xx.sh`）不受影响，直接 `./二进制` 不行；git 基本可用
 - Android 12+ phantom process killer：若引擎频繁被杀，`adb shell settings put global settings_enable_monitor_phantom_procs false`
 - 国产 ROM 杀后台：需把 App 加入电池优化白名单/自启动白名单
+- Android 8 的内置 RC 仍用外部浏览器打开，浏览器里没有 App 内的「文件中转站」入口；本机对话和 Android 9+ 的内置 RC 不受影响
 - node-pty 未打包（npm 可选依赖），Web 终端功能暂缺；App 内原生本机终端不受影响
 - root 下手工替换引擎可能留下 App 无法逐条删除的 SELinux 标签；v0.5.1 起会先移动整个旧目录，遇到此问题直接覆盖安装新版，不要清除应用数据
 - 不要手工 `dpkg -i` 装网上下载的 deb：这会绕过 `DPkg::Pre-Install-Pkgs` 路径重写钩子，deb 里硬编码的 `com.termux` 路径没被改写，安装会失败。装包只走 `pkg` / `apt`

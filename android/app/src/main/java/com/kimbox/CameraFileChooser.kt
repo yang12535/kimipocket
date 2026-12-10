@@ -93,7 +93,8 @@ class CameraFileChooser(
         }
         when {
             captureOnly -> startCamera()
-            allowCamera -> showChoiceSheet()
+            // 中转站有文件时也要给用户入口；否则保持原来的「直接开系统选择器」行为
+            allowCamera || stagedFiles().isNotEmpty() -> showChoiceSheet()
             else -> startFilePicker()
         }
     }
@@ -159,17 +160,33 @@ class CameraFileChooser(
     private fun showChoiceSheet() {
         val imageOnly = !anyType && mimes.isNotEmpty() &&
             mimes.all { it == "image/*" || it.startsWith("image/") }
+        val staged = stagedFiles()
+        val canCamera = allowCamera && hasCameraApp()
+        val subtitle = when {
+            staged.isNotEmpty() && canCamera -> "拍照、从手机选择，或使用文件中转站"
+            staged.isNotEmpty() -> "从手机选择，或使用文件中转站"
+            canCamera -> "拍照会直接上传整张照片，也可以从手机上选文件"
+            else -> "从手机上选择文件"
+        }
         val s = Ui.Sheet(
             activity, palette,
             if (imageOnly) "发送图片" else "添加文件",
-            "拍照会直接上传整张照片，也可以从手机上选文件",
+            subtitle,
         )
-        if (hasCameraApp()) {
+        if (canCamera) {
             s.add(Ui.row(
                 a = activity, p = palette, icon = "◉", title = "拍照",
                 subtitle = "用系统相机拍一张", trailing = null,
                 onClick = { dismissSheet(); startCamera() },
             ))
+        }
+        if (staged.isNotEmpty()) {
+            s.add(Ui.row(
+                a = activity, p = palette, icon = "⇪", title = "文件中转站",
+                subtitle = "${staged.size} 个文件 · ${Ui.formatSize(StagingArea.totalSize(staged))}",
+                trailing = null,
+                onClick = { dismissSheet(); showStagingPicker(staged) },
+            ), topMarginDp = 6)
         }
         s.add(Ui.row(
             a = activity, p = palette, icon = "▤", title = "选择文件",
@@ -190,6 +207,88 @@ class CameraFileChooser(
             dismissSheet()
             finish(null)
         }
+    }
+
+    /**
+     * 中转站选文件：单文件直接点选；输入框允许多选时用勾选 + 「上传 (N)」。
+     * 交付的是 StagingProvider 的 content:// URI，后续完全走 WebView 原有的附件上传流程。
+     */
+    private fun showStagingPicker(files: List<File>) {
+        val s = Ui.Sheet(
+            activity, palette, "文件中转站",
+            if (multiple) "选择要上传的文件（可多选），上传后仍会保留"
+            else "选择要上传的文件，上传后仍会保留",
+        )
+        if (!anyType && mimes.isNotEmpty()) {
+            s.add(Ui.footnote(activity, palette,
+                "当前输入框限制了文件类型，不匹配的文件可能无法上传"), topMarginDp = 2)
+        }
+        if (multiple) {
+            val selected = linkedSetOf<File>()
+            val upload = Ui.button(activity, palette, "上传", primary = true) {
+                if (selected.isEmpty()) toast("请先选择文件")
+                else deliverStaged(selected.toList())
+            }
+            fun refreshUpload() {
+                upload.text = if (selected.isEmpty()) "上传" else "上传 (${selected.size})"
+                upload.alpha = if (selected.isEmpty()) 0.55f else 1f
+            }
+            refreshUpload()
+            for (f in files) {
+                s.add(Ui.checkRow(
+                    a = activity, p = palette, title = f.name,
+                    subtitle = Ui.formatSize(f.length()), checked = false,
+                    enabled = true,
+                ) { checked ->
+                    if (checked) selected.add(f) else selected.remove(f)
+                    refreshUpload()
+                }, topMarginDp = 4)
+            }
+            s.addFooter(Ui.buttonRow(activity,
+                Ui.button(activity, palette, "取消", primary = false) {
+                    dismissSheet(); finish(null)
+                },
+                upload))
+        } else {
+            for (f in files) {
+                s.add(Ui.row(
+                    a = activity, p = palette, icon = "▤", title = f.name,
+                    subtitle = Ui.formatSize(f.length()), trailing = null,
+                    onClick = { deliverStaged(listOf(f)) },
+                ), topMarginDp = 4)
+            }
+            s.addFooter(Ui.buttonRow(activity,
+                Ui.button(activity, palette, "取消", primary = false) {
+                    dismissSheet(); finish(null)
+                }))
+        }
+        s.dialog.setOnCancelListener { finish(null) }
+        s.dialog.setOnDismissListener { if (sheet === s) sheet = null }
+        sheet = s
+        try {
+            s.show()
+        } catch (_: Exception) {
+            dismissSheet()
+            finish(null)
+        }
+    }
+
+    private fun stagedFiles(): List<File> = try {
+        StagingArea.list(activity)
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** 交付中转站文件；中途有文件被删掉时留在面板里让用户重选 */
+    private fun deliverStaged(files: List<File>) {
+        if (files.isEmpty()) return
+        val uris = files.mapNotNull { StagingArea.uriFor(activity, it) }
+        if (uris.size != files.size || uris.isEmpty()) {
+            toast("部分文件已不存在，请重新选择")
+            return
+        }
+        dismissSheet()
+        finish(uris.toTypedArray())
     }
 
     private fun startCamera() {
