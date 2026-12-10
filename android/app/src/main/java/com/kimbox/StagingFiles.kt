@@ -208,6 +208,8 @@ internal object StagingFiles {
                 if (isNoSpace(e)) throw StagingNoSpaceException()
                 throw e
             }
+            // EOF 后的 fsync/关闭可能耗时；最终落位前再检查一次，避免取消后仍出现完整文件。
+            if (isCancelled()) throw StagingCancelledException()
             return placeAtomically(dir, part, desiredName)
         } catch (t: Throwable) {
             try {

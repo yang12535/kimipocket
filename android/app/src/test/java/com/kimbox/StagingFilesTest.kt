@@ -117,6 +117,23 @@ class StagingFilesTest {
     }
 
     @Test
+    fun cancellationAfterLastReadLeavesNoVisibleFile() {
+        val dir = staging()
+        var checks = 0
+        assertThrows(StagingCancelledException::class.java) {
+            StagingFiles.copyAtomically(
+                input = ByteArrayInputStream("last".toByteArray()),
+                dir = dir,
+                desiredName = "last.txt",
+                expectedSize = 4,
+                isCancelled = { checks++; checks > 2 },
+                onProgress = { _, _ -> },
+            )
+        }
+        assertTrue(dir.listFiles()!!.isEmpty())
+    }
+
+    @Test
     fun readFailureLeavesNoPartialFile() {
         val dir = staging()
         val broken = object : InputStream() {

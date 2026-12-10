@@ -161,13 +161,19 @@ class CameraFileChooser(
         val imageOnly = !anyType && mimes.isNotEmpty() &&
             mimes.all { it == "image/*" || it.startsWith("image/") }
         val staged = stagedFiles()
+        val canCamera = allowCamera && hasCameraApp()
+        val subtitle = when {
+            staged.isNotEmpty() && canCamera -> "拍照、从手机选择，或使用文件中转站"
+            staged.isNotEmpty() -> "从手机选择，或使用文件中转站"
+            canCamera -> "拍照会直接上传整张照片，也可以从手机上选文件"
+            else -> "从手机上选择文件"
+        }
         val s = Ui.Sheet(
             activity, palette,
             if (imageOnly) "发送图片" else "添加文件",
-            if (staged.isNotEmpty()) "拍照、从手机选择，或使用文件中转站"
-            else "拍照会直接上传整张照片，也可以从手机上选文件",
+            subtitle,
         )
-        if (hasCameraApp()) {
+        if (canCamera) {
             s.add(Ui.row(
                 a = activity, p = palette, icon = "◉", title = "拍照",
                 subtitle = "用系统相机拍一张", trailing = null,
