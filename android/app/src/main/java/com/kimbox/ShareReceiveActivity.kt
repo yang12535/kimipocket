@@ -135,15 +135,34 @@ class ShareReceiveActivity : Activity() {
             }
         }
 
+        // 最后一个文件完成后没有下一轮循环；落位期间收到取消也必须回滚整批文件。
+        if (shouldStop()) cancelled = true
         var leftovers = 0
         if (cancelled) {
-            // 取消/页面销毁：本次分享已经完成的文件也回滚，避免用户以为什么都没保存
-            for (file in created) {
-                val deleted = StagingArea.delete(this, file)
-                if (!deleted && file.exists()) leftovers++
+            leftovers = rollback(created)
+        }
+        handler.post {
+            // 工作线程检查完成后、这个回调执行前仍可能收到取消或销毁。
+            // 主线程事件不会交错：这里若看到取消，先回滚；否则本次保存就在这里提交完成。
+            if (!cancelled && shouldStop()) {
+                Thread {
+                    val lateLeftovers = rollback(created)
+                    handler.post { finishImport(results, true, lateLeftovers) }
+                }.start()
+            } else {
+                finishImport(results, cancelled, leftovers)
             }
         }
-        handler.post { finishImport(results, cancelled, leftovers) }
+    }
+
+    private fun rollback(created: List<File>): Int {
+        var leftovers = 0
+        // 取消/页面销毁：本次分享已经完成的文件也回滚，避免用户以为什么都没保存
+        for (file in created) {
+            val deleted = StagingArea.delete(this, file)
+            if (!deleted && file.exists()) leftovers++
+        }
+        return leftovers
     }
 
     private fun finishImport(results: List<StagingImportResult>, cancelled: Boolean, leftovers: Int) {
