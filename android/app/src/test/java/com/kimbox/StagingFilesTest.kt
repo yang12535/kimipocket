@@ -14,6 +14,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
@@ -371,5 +372,29 @@ class StagingFilesTest {
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    @Test
+    fun clearSnapshotDetectsModificationAndSamePathReplacement() {
+        val dir = staging()
+        val file = copy("before", dir, "snapshot.txt")
+        val snapshot = StagingFiles.snapshot(listOf(file)).single()
+        assertTrue(StagingFiles.matchesSnapshot(file, snapshot))
+
+        file.writeText("after-modification")
+        assertFalse(StagingFiles.matchesSnapshot(file, snapshot))
+
+        val replacement = File(dir, "replacement.tmp").apply {
+            writeText("before")
+        }
+        Files.setLastModifiedTime(replacement.toPath(), snapshot.modified)
+        assertEquals(snapshot.size, replacement.length())
+        Files.move(
+            replacement.toPath(),
+            file.toPath(),
+            StandardCopyOption.REPLACE_EXISTING,
+            StandardCopyOption.ATOMIC_MOVE,
+        )
+        assertFalse(StagingFiles.matchesSnapshot(file, snapshot))
     }
 }

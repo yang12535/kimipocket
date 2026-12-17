@@ -8,6 +8,8 @@ import java.io.InputStream
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import java.util.UUID
 
 /** 用户取消导入，或页面销毁时中断；调用方据此回滚本批已保存的文件。 */
@@ -30,6 +32,14 @@ internal data class StagingCopyLimits(
     val maxFileBytes: Long = StagingFiles.MAX_FILE_BYTES,
     val totalRemainingBytes: Long = StagingFiles.MAX_TOTAL_BYTES,
     val minFreeReserve: Long = StagingFiles.MIN_FREE_RESERVE,
+)
+
+/** 确认框展示时的不可变元数据；File 本身只是路径，不能把 File.length() 当作历史快照。 */
+internal data class StagingFileSnapshot(
+    val file: File,
+    val size: Long,
+    val modified: FileTime,
+    val fileKey: String?,
 )
 
 /**
@@ -99,6 +109,32 @@ internal object StagingFiles {
         isManaged(dir, file) && Files.deleteIfExists(file.toPath())
     } catch (_: Exception) {
         false
+    }
+
+    fun snapshot(files: List<File>): List<StagingFileSnapshot> = files.map { file ->
+        val attrs = try {
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (_: Exception) {
+            null
+        }
+        StagingFileSnapshot(
+            file = file,
+            size = attrs?.size() ?: file.length(),
+            modified = attrs?.lastModifiedTime() ?: FileTime.fromMillis(file.lastModified()),
+            fileKey = attrs?.fileKey()?.toString(),
+        )
+    }
+
+    fun matchesSnapshot(file: File, snapshot: StagingFileSnapshot): Boolean {
+        if (file.absolutePath != snapshot.file.absolutePath) return false
+        val attrs = try {
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        return attrs.size() == snapshot.size &&
+            attrs.lastModifiedTime() == snapshot.modified &&
+            attrs.fileKey()?.toString() == snapshot.fileKey
     }
 
     /**
