@@ -144,7 +144,11 @@ class RemoteControlSheet(private val activity: Activity, private val palette: ()
                         sheet.addFooter(Ui.buttonRow(activity, refresh,
                             Ui.button(activity, p, "全部设备页", primary = false) { sheet.dismiss(); open("$origin/") }))
                     } else sheet.addFooter(refresh)
-                    sheet.add(Ui.footnote(activity, p, "设备页在内置页面打开，登录授权会跳转外部浏览器"), topMarginDp = 12)
+                    sheet.add(Ui.footnote(activity, p,
+                        if (android.os.Build.VERSION.SDK_INT < 28)
+                            "Android 8 的远程控制页在外部浏览器打开，无法使用 App 内「文件中转站」选择文件；本机对话不受影响"
+                        else "设备页在内置页面打开，登录授权会跳转外部浏览器"),
+                        topMarginDp = 12)
                     sheet.show()
                 }
             } catch (e: Exception) {

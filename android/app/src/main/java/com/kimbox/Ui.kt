@@ -72,6 +72,14 @@ object Ui {
 
     fun Activity.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 
+    /** 人类可读的文件大小：B / KB / MB / GB */
+    fun formatSize(n: Long): String = when {
+        n < 1024 -> "$n B"
+        n < 1024 * 1024 -> "%.1f KB".format(n / 1024.0)
+        n < 1024L * 1024 * 1024 -> "%.1f MB".format(n / 1024.0 / 1024.0)
+        else -> "%.2f GB".format(n / 1024.0 / 1024.0 / 1024.0)
+    }
+
     fun rounded(color: Int, radius: Float, strokeColor: Int? = null, strokePx: Int = 0) =
         GradientDrawable().apply {
             setColor(color)
@@ -452,7 +460,7 @@ object Ui {
 
     /** 统一样式的二次确认（底部面板），destructive 时确认按钮用警示色 */
     fun confirm(a: Activity, p: Palette, title: String, message: String, confirmLabel: String,
-                destructive: Boolean = true, onConfirm: () -> Unit) {
+                destructive: Boolean = true, onCancel: () -> Unit = {}, onConfirm: () -> Unit) {
         val sheet = Sheet(a, p, title, message)
         val ok = button(a, p, confirmLabel, primary = true) { sheet.dismiss(); onConfirm() }
         if (destructive) {
@@ -460,7 +468,11 @@ object Ui {
             ok.background = rounded(p.danger, r)
             ok.setTextColor(Color.WHITE)
         }
-        sheet.addFooter(buttonRow(a, button(a, p, "取消", primary = false) { sheet.dismiss() }, ok))
+        sheet.addFooter(buttonRow(a, button(a, p, "取消", primary = false) {
+            sheet.dismiss()
+            onCancel()
+        }, ok))
+        sheet.dialog.setOnCancelListener { onCancel() }
         sheet.show()
     }
 
