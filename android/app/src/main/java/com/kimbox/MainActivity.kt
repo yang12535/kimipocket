@@ -868,16 +868,16 @@ class MainActivity : Activity() {
     }
 
     private fun confirmClearStaging(files: List<File>) {
-        val bytes = StagingArea.totalSize(files)
+        val snapshot = StagingFiles.snapshot(files)
+        val bytes = snapshot.sumOf { it.size }
         Ui.confirm(this, palette, "清空中转站",
-            "将删除中转站里的 ${files.size} 个文件（共 ${Ui.formatSize(bytes)}）。\n\n" +
+            "将删除中转站里的 ${snapshot.size} 个文件（共 ${Ui.formatSize(bytes)}）。\n\n" +
                 "不影响工作区、会话附件或其他 App 的数据；已上传到会话的文件也不受影响。",
             "清空",
             onConfirm = {
                 val current = StagingArea.list(this)
-                val unchanged = current.size == files.size && current.zip(files).all { (now, before) ->
-                    now.absolutePath == before.absolutePath &&
-                        now.length() == before.length() && now.lastModified() == before.lastModified()
+                val unchanged = current.size == snapshot.size && current.zip(snapshot).all { (now, before) ->
+                    StagingFiles.matchesSnapshot(now, before)
                 }
                 if (!unchanged) {
                     Toast.makeText(this, "中转站内容已变化，请重新确认", Toast.LENGTH_SHORT).show()
