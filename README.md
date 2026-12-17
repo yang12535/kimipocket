@@ -185,6 +185,8 @@ EOF
 - Android 12+ phantom process killer：若引擎频繁被杀，`adb shell settings put global settings_enable_monitor_phantom_procs false`
 - 国产 ROM 杀后台：需把 App 加入电池优化白名单/自启动白名单
 - Android 8 的内置 RC 仍用外部浏览器打开，浏览器里没有 App 内的「文件中转站」入口；本机对话和 Android 9+ 的内置 RC 不受影响
+- 文件中转站位于 `files/staging`：单个文件上限 2 GB、总容量上限 4 GB，并在 userdata 分区至少保留 512 MB 给运行时与登录态；分享导入期间先隐藏暂存，取消不会公开半截文件
+- 系统分享过滤器无法区分「纯文本内容」和「文本文件」；为保留文本文件分享，`text/plain` 入口仍会显示，没有文件 URI 的纯文本分享会提示未收到文件并退出
 - node-pty 未打包（npm 可选依赖），Web 终端功能暂缺；App 内原生本机终端不受影响
 - root 下手工替换引擎可能留下 App 无法逐条删除的 SELinux 标签；v0.5.1 起会先移动整个旧目录，遇到此问题直接覆盖安装新版，不要清除应用数据
 - 不要手工 `dpkg -i` 装网上下载的 deb：这会绕过 `DPkg::Pre-Install-Pkgs` 路径重写钩子，deb 里硬编码的 `com.termux` 路径没被改写，安装会失败。装包只走 `pkg` / `apt`

@@ -8,10 +8,11 @@ import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 
 /** 一次导入的结果：成功（含最终文件）、失败（带用户可读原因）或用户取消。 */
 internal sealed class StagingImportResult {
-    class Success(val file: File) : StagingImportResult()
+    class Success(val file: File, val desiredName: String) : StagingImportResult()
     class Failure(val name: String, val reason: String) : StagingImportResult()
     object Cancelled : StagingImportResult()
 }
@@ -41,8 +42,8 @@ internal object StagingArea {
     fun delete(context: Context, file: File): Boolean =
         StagingFiles.deleteManaged(dir(context), file)
 
-    fun clear(context: Context): StagingClearResult =
-        StagingFiles.clearManaged(dir(context))
+    fun clear(context: Context, files: List<File>? = null): StagingClearResult =
+        StagingFiles.clearManaged(dir(context), files)
 
     /** 交给 WebView 上传的 content:// URI；文件已不在/越界时返回 null */
     fun uriFor(context: Context, file: File): Uri? = try {
@@ -60,6 +61,9 @@ internal object StagingArea {
         uri: Uri,
         isCancelled: () -> Boolean,
         onProgress: (copied: Long, total: Long?) -> Unit,
+        totalRemainingBytes: Long = StagingFiles.MAX_TOTAL_BYTES,
+        batchId: String? = null,
+        onSourceOpened: (InputStream) -> Unit = {},
     ): StagingImportResult {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
             return StagingImportResult.Failure(sourceLabel(uri), "不支持的分享地址")
@@ -68,9 +72,10 @@ internal object StagingArea {
         return try {
             val metadata = readMetadata(context, uri)
             displayName = metadata.name
-            val name = metadata.name ?: fallbackName(context, uri)
+            val name = withMimeExtension(context, uri, metadata.name ?: fallbackName(context, uri))
             val input = context.contentResolver.openInputStream(uri)
                 ?: return StagingImportResult.Failure(name, "无法读取来源文件")
+            onSourceOpened(input)
             try {
                 val file = StagingFiles.copyAtomically(
                     input = input,
@@ -79,8 +84,10 @@ internal object StagingArea {
                     expectedSize = metadata.size,
                     isCancelled = isCancelled,
                     onProgress = onProgress,
+                    limits = StagingCopyLimits(totalRemainingBytes = totalRemainingBytes),
+                    batchId = batchId,
                 )
-                StagingImportResult.Success(file)
+                StagingImportResult.Success(file, name)
             } finally {
                 // 数据已原子落盘后，来源流 close 再报错也不能把成功改成失败
                 try {
@@ -93,14 +100,22 @@ internal object StagingArea {
             StagingImportResult.Cancelled
         } catch (_: StagingNoSpaceException) {
             StagingImportResult.Failure(displayName ?: sourceLabel(uri), "存储空间不足")
+        } catch (_: StagingTooLargeException) {
+            StagingImportResult.Failure(
+                displayName ?: sourceLabel(uri),
+                "超过单文件 ${Ui.formatSize(StagingFiles.MAX_FILE_BYTES)} 或中转站总容量 ${Ui.formatSize(StagingFiles.MAX_TOTAL_BYTES)} 上限",
+            )
         } catch (_: SecurityException) {
             StagingImportResult.Failure(displayName ?: sourceLabel(uri), "来源文件已失效或无权读取")
         } catch (_: FileNotFoundException) {
             StagingImportResult.Failure(displayName ?: sourceLabel(uri), "来源文件已失效或不存在")
         } catch (e: IOException) {
-            val reason = if (StagingFiles.isNoSpace(e)) "存储空间不足"
-            else "保存失败：${e.message?.take(120) ?: "读取中断"}"
-            StagingImportResult.Failure(displayName ?: sourceLabel(uri), reason)
+            if (isCancelled()) StagingImportResult.Cancelled
+            else {
+                val reason = if (StagingFiles.isNoSpace(e)) "存储空间不足"
+                else "保存失败：${e.message?.take(120) ?: "读取中断"}"
+                StagingImportResult.Failure(displayName ?: sourceLabel(uri), reason)
+            }
         } catch (_: IllegalArgumentException) {
             StagingImportResult.Failure(displayName ?: sourceLabel(uri), "来源地址无效")
         }
@@ -145,6 +160,17 @@ internal object StagingArea {
             null
         }
         return "shared_${System.currentTimeMillis()}" + (extension?.let { ".$it" } ?: "")
+    }
+
+    private fun withMimeExtension(context: Context, uri: Uri, name: String): String {
+        if (name.lastIndexOf('.') > 0) return name
+        val extension = try {
+            context.contentResolver.getType(uri)
+                ?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+        } catch (_: Exception) {
+            null
+        }
+        return name + (extension?.let { ".$it" } ?: "")
     }
 
     private fun sourceLabel(uri: Uri): String =

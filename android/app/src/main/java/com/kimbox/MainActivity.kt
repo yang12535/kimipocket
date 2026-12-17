@@ -780,7 +780,11 @@ class MainActivity : Activity() {
             sheet.add(TextView(this).apply {
                 text = "还没有文件。\n\n" +
                     "在相册、文件管理器等 App 中选择文件，分享到「口袋Kimi」，就会暂存在这里。\n\n" +
-                    "回到本机或内置远程控制对话，点击添加文件时选择「文件中转站」即可上传。"
+                    if (Build.VERSION.SDK_INT < 28) {
+                        "回到本机对话，点击添加文件时选择「文件中转站」即可上传；Android 8 的外部浏览器远程控制页无法使用。"
+                    } else {
+                        "回到本机或内置远程控制对话，点击添加文件时选择「文件中转站」即可上传。"
+                    }
                 textSize = 14f
                 setTextColor(p.sub)
                 setLineSpacing(dp(3).toFloat(), 1f)
@@ -852,13 +856,15 @@ class MainActivity : Activity() {
         Ui.confirm(this, palette, "删除文件",
             "从文件中转站删除「${file.name}」？\n\n" +
                 "只会删除中转站里的这个文件，不影响工作区、会话附件或其他 App 的数据。",
-            "删除") {
-            val deleted = StagingArea.delete(this, file)
-            Toast.makeText(this,
-                if (deleted) "已删除 ${file.name}" else "文件已不存在或无法删除",
-                Toast.LENGTH_SHORT).show()
-            showStagingManager()
-        }
+            "删除",
+            onConfirm = {
+                val deleted = StagingArea.delete(this, file)
+                Toast.makeText(this,
+                    if (deleted) "已删除 ${file.name}" else "文件已不存在或无法删除",
+                    Toast.LENGTH_SHORT).show()
+                showStagingManager()
+            },
+            onCancel = { showStagingManager() })
     }
 
     private fun confirmClearStaging(files: List<File>) {
@@ -866,14 +872,28 @@ class MainActivity : Activity() {
         Ui.confirm(this, palette, "清空中转站",
             "将删除中转站里的 ${files.size} 个文件（共 ${Ui.formatSize(bytes)}）。\n\n" +
                 "不影响工作区、会话附件或其他 App 的数据；已上传到会话的文件也不受影响。",
-            "清空") {
-            val result = StagingArea.clear(this)
-            val message = if (result.failed > 0) {
-                "已删除 ${result.deleted} 个，${result.failed} 个未能删除"
-            } else "已清空中转站"
-            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-            showStagingManager()
-        }
+            "清空",
+            onConfirm = {
+                val current = StagingArea.list(this)
+                val unchanged = current.size == files.size && current.zip(files).all { (now, before) ->
+                    now.absolutePath == before.absolutePath &&
+                        now.length() == before.length() && now.lastModified() == before.lastModified()
+                }
+                if (!unchanged) {
+                    Toast.makeText(this, "中转站内容已变化，请重新确认", Toast.LENGTH_SHORT).show()
+                } else {
+                    val result = StagingArea.clear(this, files)
+                    val messages = mutableListOf<String>()
+                    if (result.failed > 0) messages.add("已删除 ${result.deleted} 个，${result.failed} 个未能删除")
+                    if (result.skippedDirectories > 0) {
+                        messages.add("${result.skippedDirectories} 个子目录未处理（不会递归删除）")
+                    }
+                    if (messages.isEmpty()) messages.add("已清空中转站")
+                    Toast.makeText(this, messages.joinToString("；"), Toast.LENGTH_LONG).show()
+                }
+                showStagingManager()
+            },
+            onCancel = { showStagingManager() })
     }
 
     private fun launchExportPicker(file: File) {
