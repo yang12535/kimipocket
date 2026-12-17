@@ -14,6 +14,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 class StagingFilesTest {
 
@@ -73,8 +75,10 @@ class StagingFilesTest {
         assertEquals("照片.png", file.name)
         assertArrayEquals(bytes, file.readBytes())
         assertEquals(bytes.size.toLong(), lastProgress)
-        assertEquals(1, dir.listFiles()!!.size)
-        assertFalse(dir.listFiles()!!.any { it.name.startsWith(".") })
+        assertEquals(1, StagingFiles.listManagedFiles(dir).size)
+        assertFalse(dir.listFiles()!!.any {
+            it.name.startsWith(StagingFiles.PART_PREFIX) || it.name.startsWith(StagingFiles.PENDING_PREFIX)
+        })
     }
 
     @Test
@@ -231,5 +235,141 @@ class StagingFilesTest {
         assertFalse(oldPart.exists())
         assertTrue(freshPart.exists())
         assertTrue(normal.exists())
+    }
+
+    @Test
+    fun enforcesFileLimitWhenSizeIsUnknownOrUnderreported() {
+        for (declared in listOf(null, 0L, 1L)) {
+            val dir = temp.newFolder("limit-${declared ?: "null"}")
+            assertThrows(StagingTooLargeException::class.java) {
+                StagingFiles.copyAtomically(
+                    input = ByteArrayInputStream(ByteArray(256)),
+                    dir = dir,
+                    desiredName = "oversize.bin",
+                    expectedSize = declared,
+                    isCancelled = { false },
+                    onProgress = { _, _ -> },
+                    limits = StagingCopyLimits(
+                        maxFileBytes = 128,
+                        totalRemainingBytes = 1024,
+                        minFreeReserve = 0,
+                    ),
+                    usableSpace = { 10_000 },
+                )
+            }
+            assertTrue(StagingFiles.listManagedFiles(dir).isEmpty())
+        }
+    }
+
+    @Test
+    fun enforcesTotalLimitAndRealFreeSpaceDuringCopy() {
+        val quotaDir = temp.newFolder("quota")
+        assertThrows(StagingTooLargeException::class.java) {
+            StagingFiles.copyAtomically(
+                ByteArrayInputStream(ByteArray(200)), quotaDir, "quota.bin", null,
+                { false }, { _, _ -> },
+                limits = StagingCopyLimits(maxFileBytes = 1024, totalRemainingBytes = 100, minFreeReserve = 0),
+                usableSpace = { 10_000 },
+            )
+        }
+
+        val spaceDir = temp.newFolder("space")
+        assertThrows(StagingNoSpaceException::class.java) {
+            StagingFiles.copyAtomically(
+                ByteArrayInputStream(ByteArray(100)), spaceDir, "space.bin", null,
+                { false }, { _, _ -> },
+                limits = StagingCopyLimits(maxFileBytes = 1024, totalRemainingBytes = 1024, minFreeReserve = 50),
+                usableSpace = { 100 },
+            )
+        }
+        assertTrue(StagingFiles.listManagedFiles(quotaDir).isEmpty())
+        assertTrue(StagingFiles.listManagedFiles(spaceDir).isEmpty())
+    }
+
+    @Test
+    fun sourceCloseFailureAfterEofDoesNotDiscardCompleteFile() {
+        val dir = staging()
+        val source = object : ByteArrayInputStream("complete".toByteArray()) {
+            override fun close() {
+                super.close()
+                throw IOException("provider close failed")
+            }
+        }
+        val file = StagingFiles.copyAtomically(
+            source, dir, "complete.txt", 8L, { false }, { _, _ -> },
+        )
+        assertEquals("complete", file.readText())
+    }
+
+    @Test
+    fun rejectsClearlyTruncatedSourceWithoutRequiringExactSize() {
+        val dir = staging()
+        assertThrows(IOException::class.java) {
+            StagingFiles.copyAtomically(
+                ByteArrayInputStream(ByteArray(100)), dir, "truncated.bin", 1_000L,
+                { false }, { _, _ -> },
+            )
+        }
+        val approximate = StagingFiles.copyAtomically(
+            ByteArrayInputStream(ByteArray(600)), dir, "approximate.bin", 1_000L,
+            { false }, { _, _ -> },
+        )
+        assertEquals(600L, approximate.length())
+    }
+
+    @Test
+    fun batchFilesStayHiddenUntilPublished() {
+        val dir = staging()
+        val pending = StagingFiles.copyAtomically(
+            ByteArrayInputStream("batch".toByteArray()), dir, "batch.txt", 5L,
+            { false }, { _, _ -> }, batchId = "batch-1",
+        )
+        assertTrue(pending.name.startsWith(StagingFiles.PENDING_PREFIX))
+        assertTrue(StagingFiles.listManagedFiles(dir).isEmpty())
+
+        val visible = StagingFiles.publishPending(dir, pending, "batch.txt")
+        assertEquals("batch.txt", visible.name)
+        assertEquals("batch", visible.readText())
+        assertEquals(listOf("batch.txt"), StagingFiles.listManagedFiles(dir).map { it.name })
+    }
+
+    @Test
+    fun batchCleanupCanRunRepeatedlyWithoutTouchingOtherFiles() {
+        val dir = staging()
+        val keep = copy("keep", dir, "keep.txt")
+        val pending = StagingFiles.copyAtomically(
+            ByteArrayInputStream("cancel".toByteArray()), dir, "cancel.txt", 6L,
+            { false }, { _, _ -> }, batchId = "batch-cancel",
+        )
+        StagingFiles.deleteBatch(dir, "batch-cancel")
+        StagingFiles.deleteBatch(dir, "batch-cancel")
+        assertFalse(pending.exists())
+        assertEquals("keep", keep.readText())
+    }
+
+    @Test
+    fun clearSnapshotDoesNotDeleteLaterFiles() {
+        val dir = staging()
+        val confirmed = copy("confirmed", dir, "confirmed.txt")
+        val later = copy("later", dir, "later.txt")
+        val result = StagingFiles.clearManaged(dir, listOf(confirmed))
+        assertEquals(1, result.deleted)
+        assertFalse(confirmed.exists())
+        assertEquals("later", later.readText())
+    }
+
+    @Test
+    fun concurrentImportsKeepUniqueNames() {
+        val dir = staging()
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val files = (1..8).map { index ->
+                pool.submit(Callable<File> { copy("content-$index", dir) })
+            }.map { it.get() }
+            assertEquals(8, files.map { it.name }.toSet().size)
+            assertEquals(8, StagingFiles.listManagedFiles(dir).size)
+        } finally {
+            pool.shutdownNow()
+        }
     }
 }

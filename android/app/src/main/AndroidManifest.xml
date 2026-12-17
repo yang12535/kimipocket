@@ -38,9 +38,10 @@
         <activity
             android:name=".ShareReceiveActivity"
             android:exported="true"
+            android:taskAffinity="com.kimbox.share"
             android:excludeFromRecents="true"
             android:theme="@style/ShareTheme"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode">
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|fontScale|density|locale|layoutDirection">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

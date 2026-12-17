@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.webkit.ValueCallback
+import android.webkit.MimeTypeMap
 import android.webkit.WebChromeClient.FileChooserParams
 import android.widget.Toast
 import java.io.File
@@ -77,6 +78,7 @@ class CameraFileChooser(
 
     // 由 FileChooserParams 解析出来的约束
     private var mimes: List<String> = emptyList()
+    private var extensions: Set<String> = emptySet()
     private var anyType = false
     private var multiple = false
     private var allowCamera = false
@@ -94,7 +96,7 @@ class CameraFileChooser(
         when {
             captureOnly -> startCamera()
             // 中转站有文件时也要给用户入口；否则保持原来的「直接开系统选择器」行为
-            allowCamera || stagedFiles().isNotEmpty() -> showChoiceSheet()
+            allowCamera || eligibleStagedFiles().isNotEmpty() -> showChoiceSheet()
             else -> startFilePicker()
         }
     }
@@ -143,6 +145,8 @@ class CameraFileChooser(
             .distinct()
         // 先把 accept 归一到 MIME：.jpg/.jpeg 之类别名才有机会被后面的相机判断认出
         anyType = accepts.isEmpty() || accepts.contains("*/*")
+        extensions = accepts.filter { it.startsWith(".") && it.length > 1 }
+            .map { it.substring(1) }.toSet()
         mimes = mutableListOf<String>().apply {
             for (a in accepts) {
                 when {
@@ -160,7 +164,7 @@ class CameraFileChooser(
     private fun showChoiceSheet() {
         val imageOnly = !anyType && mimes.isNotEmpty() &&
             mimes.all { it == "image/*" || it.startsWith("image/") }
-        val staged = stagedFiles()
+        val staged = eligibleStagedFiles()
         val canCamera = allowCamera && hasCameraApp()
         val subtitle = when {
             staged.isNotEmpty() && canCamera -> "拍照、从手机选择，或使用文件中转站"
@@ -221,7 +225,7 @@ class CameraFileChooser(
         )
         if (!anyType && mimes.isNotEmpty()) {
             s.add(Ui.footnote(activity, palette,
-                "当前输入框限制了文件类型，不匹配的文件可能无法上传"), topMarginDp = 2)
+                "仅显示符合当前输入框类型限制的文件"), topMarginDp = 2)
         }
         if (multiple) {
             val selected = linkedSetOf<File>()
@@ -277,6 +281,18 @@ class CameraFileChooser(
         StagingArea.list(activity)
     } catch (_: Exception) {
         emptyList()
+    }
+
+    private fun eligibleStagedFiles(): List<File> = stagedFiles().filter(::matchesAccept)
+
+    private fun matchesAccept(file: File): Boolean {
+        if (anyType) return true
+        val extension = file.extension.lowercase()
+        if (extensions.contains(extension)) return true
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: return false
+        return mimes.any { accepted ->
+            accepted == mime || (accepted.endsWith("/*") && mime.startsWith(accepted.dropLast(1)))
+        }
     }
 
     /** 交付中转站文件；中途有文件被删掉时留在面板里让用户重选 */
