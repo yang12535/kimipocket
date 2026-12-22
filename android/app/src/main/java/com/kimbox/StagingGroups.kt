@@ -12,6 +12,9 @@ internal data class StagingGroup(
     val files: List<File>,
     val body: File?,
     val grouped: Boolean,
+    val wechat: Boolean = false,
+    val id: String = "",
+    val sourceNames: Map<File, String> = emptyMap(),
 ) {
     val date: String get() = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
         .format(Date(files.maxOf { it.lastModified() }))
@@ -22,15 +25,20 @@ internal object StagingGroups {
     private fun index(context: Context) =
         context.getSharedPreferences("staging-groups", Context.MODE_PRIVATE)
 
-    fun record(context: Context, batch: String, files: List<File>, body: File?, subject: String?) {
+    fun record(
+        context: Context, batch: String, files: List<File>, body: File?, subject: String?,
+        wechat: Boolean = false, sourceNames: List<String> = emptyList(),
+    ) {
         if (files.isEmpty() || (files.size == 1 && body == null && subject == null)) return
         val title = subject?.take(80)?.replace(Regex("[\\p{Cc}\\s]+"), " ")?.trim()
             ?.takeIf { it.isNotEmpty() } ?: if (body != null) "分享记录" else "分享文件"
         val edit = index(context).edit()
-        for (entry in StagingFiles.snapshot(files)) {
+        for ((i, entry) in StagingFiles.snapshot(files).withIndex()) {
             val value = JSONObject().put("batch", batch).put("title", title)
-                .put("body", entry.file == body).put("size", entry.size)
+                .put("wechat", wechat).put("body", entry.file == body).put("size", entry.size)
                 .put("modified", entry.modified.toMillis()).put("key", entry.fileKey.orEmpty())
+            // 同名文件在中转站会自动编号，正文里的文件名仍为发送方的原名。
+            if (wechat) sourceNames.getOrNull(i)?.let { value.put("source", StagingFiles.sanitizeName(it)) }
             edit.putString(entry.file.name, value.toString())
         }
         edit.apply()
@@ -46,6 +54,8 @@ internal object StagingGroups {
         val prefs = index(context)
         val groups = linkedMapOf<String, MutableList<File>>()
         val titles = mutableMapOf<String, String>()
+        val names = mutableMapOf<File, String>()
+        val chats = mutableSetOf<String>()
         val bodies = mutableMapOf<String, File>()
         for (file in files) {
             // 只从中转站实际枚举出的文件构建列表，索引不能引入其他路径。
@@ -60,15 +70,21 @@ internal object StagingGroups {
             }.getOrNull()
             val id = if (info == null) "file:${file.name}" else "batch:${info.getString("batch")}"
             if (info != null) {
+                names[file] = info.optString("source", file.name)
                 titles[id] = info.optString("title", "分享记录")
-                if (info.optBoolean("body")) bodies[id] = file
+                if (info.optBoolean("body")) {
+                    bodies[id] = file
+                    // 前一版只有分享标题，保留已有聊天记录的整组入口。
+                    if (info.optBoolean("wechat", ChatTranscript.isChatTitle(titles.getValue(id)))) chats.add(id)
+                }
             }
             groups.getOrPut(id) { mutableListOf() }.add(file)
         }
         return groups.map { (id, members) ->
             val body = bodies[id]
             StagingGroup(titles[id] ?: members.first().name,
-                members.sortedByDescending { it == body }, body, id in titles)
+                members.sortedByDescending { it == body }, body, id in titles, id in chats, id,
+                members.associateWith { names[it] ?: it.name })
         }
     }
 }

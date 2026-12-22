@@ -46,4 +46,22 @@ class ChatTranscriptTest {
         assertEquals(raw, (ChatTranscript.parse(raw).single() as ChatLine.Plain).text)
         assertTrue(ChatTranscript.parse("  \n ").isEmpty())
     }
+
+    @Test fun classifiesWeChatExportsWithoutColoringOrdinaryShares() {
+        val text = "—————  2026-12-22  —————\n\n甲  15:00\n\n你好"
+        assertTrue(ChatTranscript.isWeChatExport("message/rfc822", null, text))
+        assertTrue(ChatTranscript.isWeChatExport("message/rfc822", "小组的聊天记录", "未识别格式"))
+        assertTrue(!ChatTranscript.isWeChatExport("message/rfc822", "普通邮件", "请查收附件"))
+        assertTrue(!ChatTranscript.isWeChatExport("text/plain", null, text))
+        assertTrue(!ChatTranscript.isWeChatExport("application/zip", "聊天记录.zip", null))
+    }
+
+    @Test fun onlyLinksExplicitFilenamesInThisArchive() {
+        val names = mapOf("会议纪要.pdf" to "attachments/001-会议纪要.pdf")
+        assertEquals(names.values.single(), ChatTranscript.attachment("[文件：会议纪要.pdf(12.5KB)]", names))
+        assertEquals(names.values.single(), ChatTranscript.attachment("[文件: 会议纪要.pdf]", names))
+        assertEquals(null, ChatTranscript.attachment("[图片]", names))
+        assertEquals(null, ChatTranscript.attachment("[文件: 另一份.pdf]", names))
+        assertEquals(null, ChatTranscript.attachment("讨论会议纪要.pdf", names))
+    }
 }

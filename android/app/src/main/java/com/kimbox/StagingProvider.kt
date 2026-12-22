@@ -18,7 +18,7 @@ import java.io.FileNotFoundException
  *
  * 边界：
  * - manifest 注册为 exported=false，其他 App 默认打不开；
- * - 只认 scheme/authority/两段路径/普通文件，且规范化父目录必须正好是 `files/staging`；
+ * - 仅允许中转站普通文件和专用缓存目录的成品 ZIP，两个入口分开校验；
  * - 符号链接、隐藏临时文件、目录、`..` 越界一律拒绝；
  * - 只支持只读打开，不提供 insert/update/delete。
  */
@@ -28,6 +28,13 @@ class StagingProvider : ContentProvider() {
         /** 与 AndroidManifest.xml 里的 `android:authorities="${applicationId}.staging"` 对应 */
         private const val AUTHORITY_SUFFIX = ".staging"
         private const val DIR = "files"
+        private const val EXPORT = "exports"
+
+        fun archiveUri(context: Context, file: File): Uri {
+            require(ChatArchive.isArchive(context, file))
+            return Uri.Builder().scheme("content").authority(authority(context))
+                .appendPath(EXPORT).appendPath(file.name).build()
+        }
 
         fun authority(context: Context): String = context.packageName + AUTHORITY_SUFFIX
 
@@ -46,7 +53,12 @@ class StagingProvider : ContentProvider() {
         private fun fileFor(context: Context, uri: Uri): File? {
             if (uri.scheme != "content" || uri.authority != authority(context)) return null
             val segments = uri.pathSegments
-            if (segments.size != 2 || segments[0] != DIR) return null
+            if (segments.size != 2) return null
+            if (segments[0] == EXPORT) {
+                val file = File(ChatArchive.dir(context), segments[1])
+                return file.takeIf { ChatArchive.isArchive(context, it) }
+            }
+            if (segments[0] != DIR) return null
             val file = File(StagingArea.dir(context), segments[1])
             return if (StagingFiles.isManaged(StagingArea.dir(context), file)) file else null
         }
@@ -57,6 +69,7 @@ class StagingProvider : ContentProvider() {
     override fun getType(uri: Uri): String? {
         val ctx = context ?: return null
         val file = fileFor(ctx, uri) ?: return null
+        if (uri.pathSegments.first() == EXPORT) return "application/zip"
         val extension = file.extension.lowercase()
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
             ?: "application/octet-stream"

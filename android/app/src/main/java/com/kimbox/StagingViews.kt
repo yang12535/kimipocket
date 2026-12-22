@@ -16,13 +16,19 @@ import java.util.concurrent.Executors
 internal object StagingViews {
     private val reader = Executors.newSingleThreadExecutor()
 
+    private fun palette(p: Ui.Palette, wechat: Boolean): Ui.Palette = when {
+        !wechat -> p
+        p.dark -> p.copy(surface = Color.rgb(30, 62, 48), sub = Color.rgb(162, 205, 179))
+        else -> p.copy(surface = Color.rgb(224, 248, 231), sub = Color.rgb(49, 102, 73))
+    }
+
     fun groupRow(
         sheet: Ui.Sheet, group: StagingGroup, files: List<File>,
         selected: Set<File>? = null, selectAll: ((Boolean) -> Unit)? = null,
         open: () -> Unit,
     ) {
         val a = sheet.activity
-        val p = sheet.p
+        val p = palette(sheet.p, group.wechat)
         val count = files.count { selected?.contains(it) == true }
         val summary = "${group.date} · ${files.size} 个文件 · ${Ui.formatSize(StagingArea.totalSize(files))}"
         val trailing = TextView(a).apply { setTextColor(p.sub) }
@@ -31,7 +37,8 @@ internal object StagingViews {
             trailing.textSize = if (n == 0) 22f else 13f
         }
         showCount(count)
-        val row = Ui.row(a, p, if (group.body != null) "文" else "▤", group.title, summary,
+        val icon = when { group.wechat -> "聊"; group.body != null -> "文"; else -> "▤" }
+        val row = Ui.row(a, p, icon, group.title, summary,
             inCard = true, trailingView = trailing, onClick = open)
         if (selectAll != null) {
             val box = CheckBox(a).apply {
@@ -48,8 +55,8 @@ internal object StagingViews {
                 addView(box)
                 addView(row, LinearLayout.LayoutParams(0, -2, 1f))
             }
-            sheet.group(null, line, topMarginDp = 6)
-        } else sheet.group(null, row, topMarginDp = 6)
+            sheet.add(Ui.card(a, p, line), 6)
+        } else sheet.add(Ui.card(a, p, row), 6)
     }
 
     fun detail(sheet: Ui.Sheet, group: StagingGroup, files: List<File>, addFile: (File) -> Unit) {
@@ -70,7 +77,7 @@ internal object StagingViews {
             sheet.add(LinearLayout(a).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(TextView(a).apply {
-                    text = "分享正文"
+                    text = if (group.wechat) "微信聊天记录" else "分享正文"
                     textSize = 14f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(p.text)
@@ -91,7 +98,7 @@ internal object StagingViews {
                     if (!sheet.dialog.isShowing || a.isDestroyed) return@runOnUiThread
                     preview.removeAllViews()
                     if (lines.isNullOrEmpty()) preview.addView(Ui.footnote(a, p, "无法预览，请查看正文文件"))
-                    else render(sheet, preview, lines)
+                    else render(sheet, preview, lines, group.wechat)
                 }
             }
         }
@@ -99,9 +106,9 @@ internal object StagingViews {
         files.forEach(addFile)
     }
 
-    private fun render(sheet: Ui.Sheet, preview: LinearLayout, lines: List<ChatLine>) {
+    private fun render(sheet: Ui.Sheet, preview: LinearLayout, lines: List<ChatLine>, wechat: Boolean) {
         val a = sheet.activity
-        val p = sheet.p
+        val p = palette(sheet.p, wechat)
         fun label(value: String, size: Float, color: Int) = TextView(a).apply {
             text = value
             textSize = size
@@ -123,7 +130,7 @@ internal object StagingViews {
                         setLineSpacing(a.dp(3).toFloat(), 1f)
                     }, 6)
                     is ChatLine.Message -> {
-                        val color = if (p.dark) Color.rgb(131, 184, 255) else Color.rgb(33, 92, 161)
+                        val color = if (wechat) p.sub else if (p.dark) Color.rgb(131, 184, 255) else Color.rgb(33, 92, 161)
                         append(LinearLayout(a).apply {
                             orientation = LinearLayout.VERTICAL
                             background = Ui.rounded(p.surface, a.dp(14).toFloat())

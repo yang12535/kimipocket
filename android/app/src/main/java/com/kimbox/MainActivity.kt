@@ -803,8 +803,8 @@ class MainActivity : Activity() {
                     continue
                 }
                 val f = group.files.single()
-                sheet.add(Ui.row(this, p, "▤", f.name,
-                    "${Ui.formatSize(f.length())} · ${fmt.format(java.util.Date(f.lastModified()))}") {
+                sheet.group(null, Ui.row(this, p, "▤", f.name,
+                    "${Ui.formatSize(f.length())} · ${fmt.format(java.util.Date(f.lastModified()))}", inCard = true) {
                     sheet.dismiss()
                     showStagedFileActions(f)
                 }, topMarginDp = 4)
@@ -823,10 +823,10 @@ class MainActivity : Activity() {
     private fun showStagedGroup(group: StagingGroup) {
         val sheet = Ui.Sheet(this, palette, group.title, "${group.date} · ${group.files.size} 个文件")
         StagingViews.detail(sheet, group, group.files) { file ->
-            sheet.add(Ui.row(this, palette, "▤", file.name, Ui.formatSize(file.length())) {
+            sheet.group(null, Ui.row(this, palette, "▤", file.name, Ui.formatSize(file.length()), inCard = true) {
                 sheet.dismiss()
                 showStagedFileActions(file) { showStagedGroup(group) }
-            }, 4)
+            }, topMarginDp = 4)
         }
         sheet.addFooter(Ui.button(this, palette, "返回中转站", true) {
             sheet.dismiss()
