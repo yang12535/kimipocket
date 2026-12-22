@@ -212,6 +212,8 @@ object Ui {
             add(card(activity, p, *rows), if (label == null) topMarginDp else 0)
         }
 
+        fun scrollTo(child: View) = scroll.smoothScrollTo(0, child.top)
+
         fun show() = dialog.show()
         fun dismiss() = dialog.dismiss()
     }

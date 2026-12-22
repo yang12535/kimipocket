@@ -72,6 +72,7 @@ class CameraFileChooser(
     private var pendingUri: Uri? = null
     private var sheet: Ui.Sheet? = null
     private var done = false
+    private val selected = linkedSetOf<File>()
 
     /** 面板取消或启动失败也会结束选择，不一定产生 onActivityResult。 */
     val isPending: Boolean get() = !done
@@ -189,7 +190,7 @@ class CameraFileChooser(
                 a = activity, p = palette, icon = "⇪", title = "文件中转站",
                 subtitle = "${staged.size} 个文件 · ${Ui.formatSize(StagingArea.totalSize(staged))}",
                 trailing = null,
-                onClick = { dismissSheet(); showStagingPicker(staged) },
+                onClick = { dismissSheet(); showStagingPicker() },
             ), topMarginDp = 6)
         }
         s.add(Ui.row(
@@ -217,56 +218,74 @@ class CameraFileChooser(
      * 中转站选文件：单文件直接点选；输入框允许多选时用勾选 + 「上传 (N)」。
      * 交付的是 StagingProvider 的 content:// URI，后续完全走 WebView 原有的附件上传流程。
      */
-    private fun showStagingPicker(files: List<File>) {
+    private fun showStagingPicker(detail: StagingGroup? = null) {
+        if (done || activity.isFinishing || activity.isDestroyed) return
+        val staged = stagedFiles()
+        val groups = StagingGroups.list(activity, staged)
+        val eligible = staged.filter(::matchesAccept).toSet()
+        selected.retainAll(eligible)
         val s = Ui.Sheet(
-            activity, palette, "文件中转站",
-            if (multiple) "选择要上传的文件（可多选），上传后仍会保留"
-            else "选择要上传的文件，上传后仍会保留",
+            activity, palette, detail?.title ?: "文件中转站",
+            when {
+                detail != null -> "${detail.date} · ${if (multiple) "可多选" else "点选一个文件上传"}"
+                groups.none { it.grouped } -> if (multiple) "选择要上传的文件（可多选）" else "点选一个文件上传"
+                multiple -> "勾选整组，或点右侧查看记录并选择文件"
+                else -> "点开记录后选择一个文件上传"
+            },
         )
+        s.maxBodyHeight(0.65f)
         if (!anyType && mimes.isNotEmpty()) {
-            s.add(Ui.footnote(activity, palette,
-                "仅显示符合当前输入框类型限制的文件"), topMarginDp = 2)
+            s.add(Ui.footnote(activity, palette, "仅显示符合当前输入框类型限制的文件"), 2)
         }
-        if (multiple) {
-            val selected = linkedSetOf<File>()
-            val upload = Ui.button(activity, palette, "上传", primary = true) {
-                if (selected.isEmpty()) toast("请先选择文件")
-                else deliverStaged(selected.toList())
-            }
-            fun refreshUpload() {
-                upload.text = if (selected.isEmpty()) "上传" else "上传 (${selected.size})"
-                upload.alpha = if (selected.isEmpty()) 0.55f else 1f
-            }
-            refreshUpload()
-            for (f in files) {
-                s.add(Ui.checkRow(
-                    a = activity, p = palette, title = f.name,
-                    subtitle = Ui.formatSize(f.length()), checked = false,
-                    enabled = true,
-                ) { checked ->
-                    if (checked) selected.add(f) else selected.remove(f)
+        fun back() {
+            dismissSheet()
+            if (detail == null) finish(null) else showStagingPicker()
+        }
+        val upload = Ui.button(activity, palette, "上传", primary = true) {
+            if (selected.isNotEmpty()) deliverStaged(selected.toList())
+        }
+        fun refreshUpload() {
+            upload.isEnabled = selected.isNotEmpty()
+            upload.text = if (selected.isEmpty()) "上传" else "上传 (${selected.size})"
+            upload.alpha = if (selected.isEmpty()) 0.55f else 1f
+        }
+        fun addFile(file: File) {
+            val size = Ui.formatSize(file.length())
+            if (multiple) {
+                s.add(Ui.checkRow(activity, palette, file.name, size, file in selected, true) { checked ->
+                    if (checked) selected.add(file) else selected.remove(file)
                     refreshUpload()
-                }, topMarginDp = 4)
+                }, 4)
+            } else {
+                s.add(Ui.row(activity, palette, "▤", file.name, size, trailing = null) {
+                    deliverStaged(listOf(file))
+                }, 4)
             }
-            s.addFooter(Ui.buttonRow(activity,
-                Ui.button(activity, palette, "取消", primary = false) {
-                    dismissSheet(); finish(null)
-                },
-                upload))
-        } else {
-            for (f in files) {
-                s.add(Ui.row(
-                    a = activity, p = palette, icon = "▤", title = f.name,
-                    subtitle = Ui.formatSize(f.length()), trailing = null,
-                    onClick = { deliverStaged(listOf(f)) },
-                ), topMarginDp = 4)
-            }
-            s.addFooter(Ui.buttonRow(activity,
-                Ui.button(activity, palette, "取消", primary = false) {
-                    dismissSheet(); finish(null)
-                }))
         }
-        s.dialog.setOnCancelListener { finish(null) }
+        if (detail != null) {
+            StagingViews.detail(s, detail, detail.files.filter { it in eligible }, ::addFile)
+        } else {
+            for (group in groups) {
+                val files = group.files.filter { it in eligible }
+                if (files.isEmpty()) continue
+                if (!group.grouped) {
+                    addFile(files.single())
+                    continue
+                }
+                val toggle: ((Boolean) -> Unit)? = if (!multiple) null else { checked ->
+                    if (checked) selected.addAll(files) else selected.removeAll(files.toSet())
+                    refreshUpload()
+                }
+                StagingViews.groupRow(s, group, files, selected, toggle) {
+                    dismissSheet()
+                    showStagingPicker(group)
+                }
+            }
+        }
+        val close = Ui.button(activity, palette, if (detail == null) "取消" else "返回", false, ::back)
+        refreshUpload()
+        s.addFooter(if (multiple) Ui.buttonRow(activity, close, upload) else close)
+        s.dialog.setOnCancelListener { if (sheet === s) back() }
         s.dialog.setOnDismissListener { if (sheet === s) sheet = null }
         sheet = s
         try {

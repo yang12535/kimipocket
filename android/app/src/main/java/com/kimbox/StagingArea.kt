@@ -40,10 +40,16 @@ internal object StagingArea {
     fun totalSize(files: List<File>): Long = files.sumOf { it.length() }
 
     fun delete(context: Context, file: File): Boolean =
-        StagingFiles.deleteManaged(dir(context), file)
+        StagingFiles.deleteManaged(dir(context), file).also {
+            if (it) StagingGroups.forget(context, listOf(file))
+        }
 
-    fun clear(context: Context, files: List<File>? = null): StagingClearResult =
-        StagingFiles.clearManaged(dir(context), files)
+    fun clear(context: Context, files: List<File>? = null): StagingClearResult {
+        val before = files ?: list(context)
+        val result = StagingFiles.clearManaged(dir(context), files)
+        StagingGroups.forget(context, before.filterNot { it.exists() })
+        return result
+    }
 
     /** 交给 WebView 上传的 content:// URI；文件已不在/越界时返回 null */
     fun uriFor(context: Context, file: File): Uri? = try {
