@@ -5,7 +5,6 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -62,24 +61,12 @@ class ShareReceiveActivity : Activity() {
             return
         }
 
-        val uris = collectStreamUris(intent)
-        if (uris.isEmpty()) {
-            toast("没有收到可保存的文件")
-            finish()
-            return
-        }
-        if (uris.size > MAX_FILES) {
-            toast("一次最多保存 $MAX_FILES 个文件")
-            finish()
-            return
-        }
-
         val sheet = Ui.Sheet(
             this, palette, "保存到文件中转站",
             "文件只保存在本机，不会自动发送给 Kimi；单文件上限 2 GB，总容量 4 GB",
         )
         val status = TextView(this).apply {
-            text = "准备保存 ${uris.size} 个文件…"
+            text = "正在读取分享内容…"
             textSize = 14f
             setTextColor(palette.text)
         }
@@ -115,7 +102,8 @@ class ShareReceiveActivity : Activity() {
             return
         }
         importStarted = true
-        importExecutor.execute { importAll(uris) }
+        val share = intent
+        importExecutor.execute { importAll(share) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -123,13 +111,29 @@ class ShareReceiveActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
 
-    private fun importAll(uris: List<Uri>) {
+    private fun importAll(share: Intent) {
+        if (shouldStop()) return
+        // 富文本转换也放在工作线程，避免长聊天记录阻塞取消操作。
+        val items = try {
+            SharedItem.collect(share)
+        } catch (_: Exception) {
+            rejectShare("无法读取分享内容")
+            return
+        }
+        if (items.isEmpty()) {
+            rejectShare("没有收到可保存的文件或文字")
+            return
+        }
+        if (items.size > MAX_FILES) {
+            rejectShare("一次最多保存 $MAX_FILES 个文件，分享正文计为一个文件")
+            return
+        }
         val pending = mutableListOf<StagingImportResult.Success>()
         val failed = mutableListOf<StagingImportResult.Failure>()
         val app = applicationContext
-        for ((index, uri) in uris.withIndex()) {
+        for ((index, item) in items.withIndex()) {
             if (shouldStop()) break
-            postStatus("正在保存 ${index + 1}/${uris.size}")
+            postStatus("正在保存 ${index + 1}/${items.size}")
             val pendingBytes = pending.sumOf { it.file.length() }
             val existingBytes = try {
                 StagingArea.totalSize(StagingArea.list(app))
@@ -138,8 +142,8 @@ class ShareReceiveActivity : Activity() {
             }
             val remaining = (StagingFiles.MAX_TOTAL_BYTES - existingBytes - pendingBytes).coerceAtLeast(0L)
             val result = try {
-                StagingArea.importUri(
-                    app, uri,
+                StagingArea.importItem(
+                    app, item,
                     isCancelled = { shouldStop() },
                     onProgress = { copied, total -> postProgress(copied, total) },
                     totalRemainingBytes = remaining,
@@ -287,19 +291,15 @@ class ShareReceiveActivity : Activity() {
         handler.postDelayed({ StagingFiles.deleteBatch(dir, batchId) }, CANCEL_CLEANUP_TIMEOUT_MS)
     }
 
-    private fun collectStreamUris(intent: Intent?): List<Uri> {
-        if (intent == null) return emptyList()
-        val out = LinkedHashSet<Uri>()
-        intent.clipData?.let { clip ->
-            for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { out.add(it) }
+    private fun rejectShare(message: String) {
+        handler.post {
+            if (shouldStop()) return@post
+            busy = false
+            completed = true
+            dismissSheet()
+            toast(message)
+            finish()
         }
-        @Suppress("DEPRECATION")
-        try { intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { out.add(it) } } catch (_: Exception) { }
-        @Suppress("DEPRECATION")
-        try { intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.forEach { out.add(it) } } catch (_: Exception) { }
-        // 部分来源只调用 setDataAndType，不放 EXTRA_STREAM 或 ClipData。
-        intent.data?.let { out.add(it) }
-        return out.toList()
     }
 
     private fun isSystemDark(): Boolean =
