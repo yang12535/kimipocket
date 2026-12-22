@@ -15,6 +15,7 @@ internal data class StagingGroup(
     val wechat: Boolean = false,
     val id: String = "",
     val sourceNames: Map<File, String> = emptyMap(),
+    val attachmentOrder: List<File>? = null,
 ) {
     val date: String get() = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
         .format(Date(files.maxOf { it.lastModified() }))
@@ -27,7 +28,7 @@ internal object StagingGroups {
 
     fun record(
         context: Context, batch: String, files: List<File>, body: File?, subject: String?,
-        wechat: Boolean = false, sourceNames: List<String> = emptyList(),
+        wechat: Boolean = false, sourceNames: List<String> = emptyList(), complete: Boolean = true,
     ) {
         if (files.isEmpty() || (files.size == 1 && body == null && subject == null)) return
         val title = subject?.take(80)?.replace(Regex("[\\p{Cc}\\s]+"), " ")?.trim()
@@ -39,6 +40,7 @@ internal object StagingGroups {
                 .put("modified", entry.modified.toMillis()).put("key", entry.fileKey.orEmpty())
             // 同名文件在中转站会自动编号，正文里的文件名仍为发送方的原名。
             if (wechat) sourceNames.getOrNull(i)?.let { value.put("source", StagingFiles.sanitizeName(it)) }
+            if (wechat && complete) value.put("position", i).put("batchSize", files.size)
             edit.putString(entry.file.name, value.toString())
         }
         edit.apply()
@@ -55,6 +57,8 @@ internal object StagingGroups {
         val groups = linkedMapOf<String, MutableList<File>>()
         val titles = mutableMapOf<String, String>()
         val names = mutableMapOf<File, String>()
+        val positions = mutableMapOf<File, Int>()
+        val batchSizes = mutableMapOf<File, Int>()
         val chats = mutableSetOf<String>()
         val bodies = mutableMapOf<String, File>()
         for (file in files) {
@@ -71,6 +75,8 @@ internal object StagingGroups {
             val id = if (info == null) "file:${file.name}" else "batch:${info.getString("batch")}"
             if (info != null) {
                 names[file] = info.optString("source", file.name)
+                positions[file] = info.optInt("position", -1)
+                batchSizes[file] = info.optInt("batchSize", -1)
                 titles[id] = info.optString("title", "分享记录")
                 if (info.optBoolean("body")) {
                     bodies[id] = file
@@ -82,9 +88,15 @@ internal object StagingGroups {
         }
         return groups.map { (id, members) ->
             val body = bodies[id]
+            // 旧批次、导入不完整或后来删过文件时，不能从目录顺序或修改时间还原分享顺序。
+            val order = if (id in chats && members.all { batchSizes[it] == members.size }) {
+                members.sortedBy { positions[it] }.takeIf { sorted ->
+                    sorted.indices.all { positions[sorted[it]] == it }
+                }?.filterNot { it == body }
+            } else null
             StagingGroup(titles[id] ?: members.first().name,
                 members.sortedByDescending { it == body }, body, id in titles, id in chats, id,
-                members.associateWith { names[it] ?: it.name })
+                members.associateWith { names[it] ?: it.name }, order)
         }
     }
 }
