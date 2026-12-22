@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.CheckBox
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.kimbox.Ui.dp
@@ -87,6 +88,8 @@ internal object StagingViews {
             val preview = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             preview.addView(Ui.footnote(a, p, "正在读取正文…"))
             sheet.add(preview, 6)
+            val gallery = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            sheet.add(gallery)
             reader.execute {
                 val lines = runCatching {
                     require(StagingFiles.isManaged(StagingArea.dir(a), body))
@@ -94,11 +97,24 @@ internal object StagingViews {
                     require(body.length() <= 2 * 1024 * 1024)
                     ChatTranscript.parse(body.readText())
                 }.getOrNull()
+                val pictures = if (group.wechat) runCatching {
+                    ChatPictures.inspect(a, group, lines.orEmpty())
+                }.getOrNull() else null
                 a.runOnUiThread {
                     if (!sheet.dialog.isShowing || a.isDestroyed) return@runOnUiThread
                     preview.removeAllViews()
                     if (lines.isNullOrEmpty()) preview.addView(Ui.footnote(a, p, "无法预览，请查看正文文件"))
-                    else render(sheet, preview, lines, group.wechat)
+                    else render(sheet, preview, lines, group.wechat, pictures, gallery)
+                    if (pictures != null && pictures.gallery.isNotEmpty()) {
+                        gallery.addView(Ui.footnote(a, p, "图片附件（${pictures.gallery.size}）· 未标明对应消息"),
+                            LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(14) })
+                        val strip = LinearLayout(a)
+                        for (file in pictures.gallery) {
+                            strip.addView(pictures.preview(sheet, file),
+                                LinearLayout.LayoutParams(a.dp(148), a.dp(130)).apply { marginEnd = a.dp(8) })
+                        }
+                        gallery.addView(HorizontalScrollView(a).apply { addView(strip) })
+                    }
                 }
             }
         }
@@ -106,7 +122,10 @@ internal object StagingViews {
         files.forEach(addFile)
     }
 
-    private fun render(sheet: Ui.Sheet, preview: LinearLayout, lines: List<ChatLine>, wechat: Boolean) {
+    private fun render(
+        sheet: Ui.Sheet, preview: LinearLayout, lines: List<ChatLine>, wechat: Boolean,
+        pictures: ChatPictures?, gallery: View,
+    ) {
         val a = sheet.activity
         val p = palette(sheet.p, wechat)
         fun label(value: String, size: Float, color: Int) = TextView(a).apply {
@@ -142,11 +161,28 @@ internal object StagingViews {
                                 }, LinearLayout.LayoutParams(0, -2, 1f))
                                 addView(label(line.time, 12f, p.sub))
                             })
-                            addView(label(line.text, 15f, p.text).apply {
-                                setTextIsSelectable(true)
-                                setPadding(0, a.dp(4), 0, 0)
-                                setLineSpacing(a.dp(3).toFloat(), 1f)
-                            })
+                            val file = pictures?.inline?.get(line)
+                            if (pictures != null && file != null) {
+                                val image = pictures.preview(sheet, file)
+                                addView(image, LinearLayout.LayoutParams(-1, a.dp(188)).apply { topMargin = a.dp(8) })
+                                val caption = if (ChatTranscript.isImageMarker(line.text)) "本组唯一图片" else file.name
+                                addView(label("$caption · 点按放大", 12f, p.sub).apply {
+                                    setPadding(0, a.dp(6), 0, 0)
+                                    setOnClickListener { image.performClick() }
+                                })
+                            } else if (pictures != null && pictures.gallery.isNotEmpty() &&
+                                ChatTranscript.isImageMarker(line.text)) {
+                                addView(label("查看本组图片（${pictures.gallery.size}）↓", 15f, color).apply {
+                                    setPadding(0, a.dp(8), 0, a.dp(4))
+                                    setOnClickListener { sheet.scrollTo(gallery) }
+                                })
+                            } else {
+                                addView(label(line.text, 15f, p.text).apply {
+                                    setTextIsSelectable(true)
+                                    setPadding(0, a.dp(4), 0, 0)
+                                    setLineSpacing(a.dp(3).toFloat(), 1f)
+                                })
+                            }
                         }, 8)
                     }
                 }

@@ -17,11 +17,28 @@ internal object ChatTranscript {
     private val fileMarker = Regex("""\[(?:文件|图片|视频|File|Image|Video)[:：]\s*([^\r\n]{1,300})]""",
         RegexOption.IGNORE_CASE)
 
-    fun attachment(text: String, names: Map<String, String>): String? {
+    fun <T> attachment(text: String, names: Map<String, T>): T? {
         val label = fileMarker.matchEntire(text.trim())?.groupValues?.get(1)?.trim() ?: return null
         names[label]?.let { return it }
         val plain = label.replace(Regex("""\s*[(（]\d+(?:\.\d+)?\s*[KMGT]?B[)）]$""", RegexOption.IGNORE_CASE), "")
         return names[plain]
+    }
+
+    private val imageMarker = Regex("""\[(?:图片|圖片|Image|Photo)]""", RegexOption.IGNORE_CASE)
+
+    fun isImageMarker(text: String) = imageMarker.matches(text.trim())
+
+    /** 仅用于界面展示。无文件名时只提示本组唯一图片，不把推测写入导出记录。 */
+    fun <T> inlineImages(lines: List<ChatLine>, images: Map<T, String>): Map<ChatLine.Message, T> {
+        val unique = images.keys.groupBy { images.getValue(it) }
+            .filterValues { it.size == 1 }.mapValues { it.value.single() }
+        val messages = lines.filterIsInstance<ChatLine.Message>()
+        val linked = mutableMapOf<ChatLine.Message, T>()
+        for (line in messages) attachment(line.text, unique)?.let { linked[line] = it }
+        if (linked.isEmpty() && images.size == 1) {
+            messages.singleOrNull { isImageMarker(it.text) }?.let { linked[it] = images.keys.single() }
+        }
+        return linked
     }
 
     fun isChatTitle(title: String): Boolean =

@@ -64,4 +64,27 @@ class ChatTranscriptTest {
         assertEquals(null, ChatTranscript.attachment("[文件: 另一份.pdf]", names))
         assertEquals(null, ChatTranscript.attachment("讨论会议纪要.pdf", names))
     }
+
+    @Test fun displaysImagesByOriginalFilenameRegardlessOfStagingSuffixOrOrder() {
+        val first = ChatLine.Message("甲", "10:30", "[图片：设计图.png]")
+        val second = ChatLine.Message("乙", "10:32", "[文件: 照片.jpg (1MB)]")
+        val files = mapOf("照片.jpg" to "照片.jpg", "设计图 (1).png" to "设计图.png")
+        val linked = ChatTranscript.inlineImages(listOf(first, second), files)
+        assertEquals("设计图 (1).png", linked[first])
+        assertEquals("照片.jpg", linked[second])
+        assertTrue(ChatTranscript.inlineImages(listOf(first), files + ("另一张" to "设计图.png")).isEmpty())
+    }
+
+    @Test fun anonymousImageHintRequiresExactlyOneImageAndOnePlaceholder() {
+        val a = ChatLine.Message("甲", "09:00", "[图片]")
+        val b = ChatLine.Message("乙", "09:02", "[图片]")
+        val named = ChatLine.Message("乙", "09:03", "[Image: 1.png]")
+        val files = mapOf(1 to "1.png")
+        assertEquals(1, ChatTranscript.inlineImages(listOf(a), files)[a])
+        assertTrue(ChatTranscript.inlineImages(listOf(a, b), files).isEmpty())
+        assertTrue(ChatTranscript.inlineImages(listOf(a), files + (2 to "2.png")).isEmpty())
+        assertEquals(mapOf(named to 1), ChatTranscript.inlineImages(listOf(a, named), files))
+        assertTrue(ChatTranscript.inlineImages(listOf(ChatLine.Plain("[图片]")), files).isEmpty())
+        assertEquals(null, ChatTranscript.attachment(a.text, mapOf("1.png" to "path")))
+    }
 }
