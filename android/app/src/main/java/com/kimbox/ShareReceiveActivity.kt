@@ -128,6 +128,8 @@ class ShareReceiveActivity : Activity() {
             rejectShare("一次最多保存 $MAX_FILES 个文件，分享正文计为一个文件")
             return
         }
+        val subject = runCatching { share.getStringExtra(Intent.EXTRA_SUBJECT) }.getOrNull()
+        var body: File? = null
         val pending = mutableListOf<StagingImportResult.Success>()
         val failed = mutableListOf<StagingImportResult.Failure>()
         val app = applicationContext
@@ -159,7 +161,10 @@ class ShareReceiveActivity : Activity() {
                 source.set(null)
             }
             when (result) {
-                is StagingImportResult.Success -> pending.add(result)
+                is StagingImportResult.Success -> {
+                    pending.add(result)
+                    if (item is SharedItem.Body) body = result.file
+                }
                 is StagingImportResult.Failure -> failed.add(result)
                 StagingImportResult.Cancelled -> break
             }
@@ -173,7 +178,7 @@ class ShareReceiveActivity : Activity() {
             if (shouldStop()) {
                 cleanupBatch()
             } else {
-                publishBatch(pending, failed)
+                publishBatch(pending, failed, body, subject)
             }
         }
     }
@@ -182,6 +187,8 @@ class ShareReceiveActivity : Activity() {
     private fun publishBatch(
         pending: List<StagingImportResult.Success>,
         failed: List<StagingImportResult.Failure>,
+        body: File?,
+        subject: String?,
     ) {
         val saved = mutableListOf<File>()
         val failures = failed.toMutableList()
@@ -190,9 +197,12 @@ class ShareReceiveActivity : Activity() {
             if (existing + pending.sumOf { it.file.length() } > StagingFiles.MAX_TOTAL_BYTES) {
                 throw StagingTooLargeException(StagingFiles.MAX_TOTAL_BYTES)
             }
+            var publishedBody: File? = null
             for (item in pending) {
                 saved.add(StagingFiles.publishPending(StagingArea.dir(this), item.file, item.desiredName))
+                if (item.file == body) publishedBody = saved.last()
             }
+            StagingGroups.record(this, batchId, saved, publishedBody, subject)
         } catch (e: Exception) {
             for (file in saved) StagingArea.delete(this, file)
             cleanupBatch()

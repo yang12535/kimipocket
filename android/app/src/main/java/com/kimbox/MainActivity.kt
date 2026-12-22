@@ -794,7 +794,15 @@ class MainActivity : Activity() {
             sheet.addFooter(Ui.button(this, p, "关闭", primary = true) { sheet.dismiss() })
         } else {
             val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
-            for (f in files) {
+            for (group in StagingGroups.list(this, files)) {
+                if (group.grouped) {
+                    StagingViews.groupRow(sheet, group, group.files) {
+                        sheet.dismiss()
+                        showStagedGroup(group)
+                    }
+                    continue
+                }
+                val f = group.files.single()
                 sheet.add(Ui.row(this, p, "▤", f.name,
                     "${Ui.formatSize(f.length())} · ${fmt.format(java.util.Date(f.lastModified()))}") {
                     sheet.dismiss()
@@ -812,7 +820,23 @@ class MainActivity : Activity() {
         sheet.show()
     }
 
-    private fun showStagedFileActions(file: File) {
+    private fun showStagedGroup(group: StagingGroup) {
+        val sheet = Ui.Sheet(this, palette, group.title, "${group.date} · ${group.files.size} 个文件")
+        StagingViews.detail(sheet, group, group.files) { file ->
+            sheet.add(Ui.row(this, palette, "▤", file.name, Ui.formatSize(file.length())) {
+                sheet.dismiss()
+                showStagedFileActions(file) { showStagedGroup(group) }
+            }, 4)
+        }
+        sheet.addFooter(Ui.button(this, palette, "返回中转站", true) {
+            sheet.dismiss()
+            showStagingManager()
+        })
+        sheet.dialog.setOnCancelListener { showStagingManager() }
+        sheet.show()
+    }
+
+    private fun showStagedFileActions(file: File, back: () -> Unit = ::showStagingManager) {
         if (!file.isFile) {
             Toast.makeText(this, "文件已不存在", Toast.LENGTH_SHORT).show()
             showStagingManager()
@@ -835,7 +859,7 @@ class MainActivity : Activity() {
                 android.content.ClipData.newPlainText("文件路径", file.absolutePath))
             sheet.dismiss()
             Toast.makeText(this, "路径已复制，可粘贴给本机 Agent", Toast.LENGTH_SHORT).show()
-            showStagingManager()
+            back()
         }
         val delete = Ui.button(this, p, "删除", primary = false) {
             sheet.dismiss()
@@ -846,9 +870,9 @@ class MainActivity : Activity() {
         sheet.addFooter(Ui.buttonRow(this, copy, delete))
         sheet.addFooter(Ui.button(this, p, "返回", primary = true) {
             sheet.dismiss()
-            showStagingManager()
+            back()
         })
-        sheet.dialog.setOnCancelListener { showStagingManager() }
+        sheet.dialog.setOnCancelListener { back() }
         sheet.show()
     }
 
