@@ -773,13 +773,13 @@ class MainActivity : Activity() {
         val files = StagingArea.list(this)
         val bytes = StagingArea.totalSize(files)
         val sheet = Ui.Sheet(this, p, "文件中转站",
-            if (files.isEmpty()) "从其他 App 分享文件到口袋Kimi，会先保存在这里"
+            if (files.isEmpty()) "从其他 App 分享文字或文件到口袋Kimi，会先保存在这里"
             else "${files.size} 个文件 · 共 ${Ui.formatSize(bytes)}；上传后仍会保留")
         sheet.maxBodyHeight(0.6f)
         if (files.isEmpty()) {
             sheet.add(TextView(this).apply {
                 text = "还没有文件。\n\n" +
-                    "在相册、文件管理器等 App 中选择文件，分享到「口袋Kimi」，就会暂存在这里。\n\n" +
+                    "从相册、文件管理器分享文件，或在微信中多选聊天记录后点「邮件发送」，再选择「口袋Kimi」。分享正文会另存为 TXT 文件。\n\n" +
                     if (Build.VERSION.SDK_INT < 28) {
                         "回到本机对话，点击添加文件时选择「文件中转站」即可上传；Android 8 的外部浏览器远程控制页无法使用。"
                     } else {
