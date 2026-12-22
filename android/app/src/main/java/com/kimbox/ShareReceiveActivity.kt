@@ -129,6 +129,8 @@ class ShareReceiveActivity : Activity() {
             return
         }
         val subject = runCatching { share.getStringExtra(Intent.EXTRA_SUBJECT) }.getOrNull()
+        val wechat = ChatTranscript.isWeChatExport(share.type, subject,
+            (items.firstOrNull() as? SharedItem.Body)?.text)
         var body: File? = null
         val pending = mutableListOf<StagingImportResult.Success>()
         val failed = mutableListOf<StagingImportResult.Failure>()
@@ -178,7 +180,7 @@ class ShareReceiveActivity : Activity() {
             if (shouldStop()) {
                 cleanupBatch()
             } else {
-                publishBatch(pending, failed, body, subject)
+                publishBatch(pending, failed, body, subject, wechat)
             }
         }
     }
@@ -189,6 +191,7 @@ class ShareReceiveActivity : Activity() {
         failed: List<StagingImportResult.Failure>,
         body: File?,
         subject: String?,
+        wechat: Boolean,
     ) {
         val saved = mutableListOf<File>()
         val failures = failed.toMutableList()
@@ -202,7 +205,8 @@ class ShareReceiveActivity : Activity() {
                 saved.add(StagingFiles.publishPending(StagingArea.dir(this), item.file, item.desiredName))
                 if (item.file == body) publishedBody = saved.last()
             }
-            StagingGroups.record(this, batchId, saved, publishedBody, subject)
+            StagingGroups.record(this, batchId, saved, publishedBody, subject, wechat,
+                pending.map { it.desiredName })
         } catch (e: Exception) {
             for (file in saved) StagingArea.delete(this, file)
             cleanupBatch()

@@ -13,6 +13,31 @@ internal object ChatTranscript {
     private val senderFirst = Regex("""(.{1,100}?)\s+($TIME)""")
     private val timeFirst = Regex("""($TIME)\s+(.{1,100})""")
 
+    // 只关联显式文件名，不能据附件顺序猜测 [图片] 是谁发送的。
+    private val fileMarker = Regex("""\[(?:文件|图片|视频|File|Image|Video)[:：]\s*([^\r\n]{1,300})]""",
+        RegexOption.IGNORE_CASE)
+
+    fun attachment(text: String, names: Map<String, String>): String? {
+        val label = fileMarker.matchEntire(text.trim())?.groupValues?.get(1)?.trim() ?: return null
+        names[label]?.let { return it }
+        val plain = label.replace(Regex("""\s*[(（]\d+(?:\.\d+)?\s*[KMGT]?B[)）]$""", RegexOption.IGNORE_CASE), "")
+        return names[plain]
+    }
+
+    fun isChatTitle(title: String): Boolean =
+        "聊天记录" in title || "聊天記錄" in title || title.contains("chat history", ignoreCase = true)
+
+    // “邮件发送”同时携带正文和附件。不能把所有邮件或所有带正文的分享都当作微信。
+    fun isWeChatExport(mime: String?, subject: String?, body: String?): Boolean {
+        if (body.isNullOrBlank()) return false
+        val mail = mime?.substringBefore(';')?.trim().equals("message/rfc822", ignoreCase = true)
+        val title = isChatTitle(subject.orEmpty())
+        if (mail && title) return true
+        if (!mail && !title) return false
+        val lines = parse(body)
+        return lines.any { it is ChatLine.Message } && (title || lines.any { it is ChatLine.Day })
+    }
+
     fun parse(raw: String): List<ChatLine> {
         val lines = mutableListOf<ChatLine>()
         val buffer = StringBuilder()
