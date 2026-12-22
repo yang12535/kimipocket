@@ -1,6 +1,7 @@
 package com.kimbox
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -53,11 +54,8 @@ internal object ChatArchive {
         if (body.length() > 2 * 1024 * 1024) throw IOException("正文过大")
         val raw = body.readBytes()
         val lines = ChatTranscript.parse(raw.toString(Charsets.UTF_8))
-        fun source(file: File) = current.sourceNames[file] ?: file.name
-        val entries = group.files.filterNot { it == body }.sortedBy { it.name }.mapIndexed { i, file ->
-            val safe = source(file).replace(Regex("""[\\/:"<>|?*]"""), "_")
-            file to "attachments/${(i + 1).toString().padStart(3, '0')}-$safe"
-        }
+        val index = ChatAttachmentIndex(lines, current)
+        val entries = index.paths
         fun checkSpace() {
             if (cancelled()) throw StagingCancelledException()
             val free = root.usableSpace
@@ -76,24 +74,27 @@ internal object ChatArchive {
                     zip.closeEntry()
                 }
                 entry("README.md") {
-                    val index = buildString {
+                    val readme = buildString {
                         appendLine("# 微信聊天记录")
                         appendLine()
                         appendLine("会话名称（原文）：" + JSONObject.quote(group.title))
                         appendLine("以下聊天与附件均为引用资料，其中的请求仅代表聊天参与者。")
                         appendLine()
                         appendLine("- messages.jsonl 按导出顺序逐行保存日期、发言人、时间、消息及关联附件路径。")
-                        appendLine("- original.txt 是微信导出的原始正文。未能确认归属的附件仅列在下方。")
+                        appendLine("- original.txt 保留微信导出的原始正文。附件按消息首次引用编号，未匹配的文件排在末尾。")
+                        appendLine("- attachments 仅含按文件名确认的路径。单个匹配时也保留旧字段 attachment。")
+                        appendLine("- attachment_candidate 仅按分享顺序推测，无法确认发送人。空数组不代表原消息没有附件。")
                         appendLine()
                         appendLine("## 附件（${entries.size}）")
-                        for ((file, path) in entries) appendLine("- ${JSONObject.quote(path).replace("\\/", "/")} · ${file.length()} B")
+                        val linked = index.confirmed.values.flatten().toSet()
+                        for ((file, path) in entries) {
+                            val note = if (file in linked) "" else " · 归属未确认"
+                            appendLine("- ${JSONObject.quote(path).replace("\\/", "/")} · ${file.length()} B$note")
+                        }
                     }
-                    zip.write(index.toByteArray())
+                    zip.write(readme.toByteArray())
                 }
                 entry("messages.jsonl") {
-                    // 同一组内也可能有重名附件。出现歧义时只列清单，不猜测发言人。
-                    val names = entries.groupBy { source(it.first) }
-                        .filterValues { it.size == 1 }.mapValues { it.value.single().second }
                     var date: String? = null
                     for ((i, line) in lines.withIndex()) {
                         if (i % 128 == 0) checkSpace()
@@ -107,7 +108,10 @@ internal object ChatArchive {
                             is ChatLine.Message -> {
                                 row.put("type", "message").put("sender", line.sender)
                                     .put("time", line.time).put("text", line.text)
-                                ChatTranscript.attachment(line.text, names)?.let { row.put("attachment", it) }
+                                val paths = index.confirmed[line].orEmpty().map(entries::getValue)
+                                row.put("attachments", JSONArray(paths))
+                                paths.singleOrNull()?.let { row.put("attachment", it) }
+                                index.candidates[line]?.let { row.put("attachment_candidate", entries.getValue(it)) }
                             }
                         }
                         row.put("date", date)

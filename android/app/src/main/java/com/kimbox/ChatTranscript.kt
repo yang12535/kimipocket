@@ -17,11 +17,21 @@ internal object ChatTranscript {
     private val fileMarker = Regex("""\[(?:文件|图片|视频|File|Image|Video)[:：]\s*([^\r\n]{1,300})]""",
         RegexOption.IGNORE_CASE)
 
+    private val mailHint = Regex("""\s*[(（]请在附件中查看[)）]$""")
+    private val sizeHint = Regex("""\s*[(（]\d+(?:\.\d+)?\s*[KMGT]?B[)）]$""", RegexOption.IGNORE_CASE)
+    private val appMarker = Regex("""\[应用消息[:：]\s*[^\r\n]{1,300}[(（]请在附件中查看[)）]]""")
+
+    fun isAppAttachment(text: String) = appMarker.matches(text.trim())
+
+    fun isFileMarker(text: String) = fileMarker.matches(text.trim()) || isImageMarker(text)
+
     fun <T> attachment(text: String, names: Map<String, T>): T? {
         val label = fileMarker.matchEntire(text.trim())?.groupValues?.get(1)?.trim() ?: return null
-        names[label]?.let { return it }
-        val plain = label.replace(Regex("""\s*[(（]\d+(?:\.\d+)?\s*[KMGT]?B[)）]$""", RegexOption.IGNORE_CASE), "")
-        return names[plain]
+        // 优先完整原名，微信「邮件发送」还可能给文件名追加括号提示。
+        if (label in names) return names[label]
+        val name = label.replace(mailHint, "").trimEnd()
+        if (name in names) return names[name]
+        return names[name.replace(sizeHint, "")]
     }
 
     private val imageMarker = Regex("""\[(?:图片|圖片|Image|Photo)]""", RegexOption.IGNORE_CASE)

@@ -206,7 +206,7 @@ class ShareReceiveActivity : Activity() {
                 if (item.file == body) publishedBody = saved.last()
             }
             StagingGroups.record(this, batchId, saved, publishedBody, subject, wechat,
-                pending.map { it.desiredName })
+                pending.map { it.desiredName }, complete = failures.isEmpty())
         } catch (e: Exception) {
             for (file in saved) StagingArea.delete(this, file)
             cleanupBatch()
