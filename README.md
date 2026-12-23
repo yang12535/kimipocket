@@ -70,7 +70,7 @@
 ```text
 APK
 ├── assets/runtime.pkg       # gzip tar：从真实跑通的 Termux 环境抽取的最小运行时
-│                            #   (node + npm + bash/coreutils/git + kimi-code 2.8.1)
+│                            #   (node + npm + bash/coreutils/git + kimi-code 2.11.0)
 │                            #   + apt/dpkg 包管理器（清华源，81 个包）
 ├── assets/kimihome.pkg      # 初始 ~/.kimi-code（config.toml + region + 记忆模块提示词
 │                            #   AGENTS.md + kimipocket-update skill，无凭据）

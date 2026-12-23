@@ -68,3 +68,34 @@ for (const bundle of (process.env.KIMBOX_TEST_BUNDLES || '').split(':').filter(B
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
 }
+
+test('shared token grant helper observes refreshes only and rejects incomplete bundles', async () => {
+  const source = `async function postTokenGrantWithRetry(config, params, options, classifyHttpError, exhaustedError) {
+        const status = 200, data = {access_token:"synthetic"};
+        if (status === 200 && typeof data["access_token"] === "string") return tokenFromResponse(data);
+}
+async function refreshAccessToken(config, refreshToken, options) {
+\treturn postTokenGrantWithRetry(config, {
+\t\tclient_id: config.clientId,
+\t\tgrant_type: "refresh_token",
+\t}, options);
+}
+class Manager { run(force) { const promise = this.doEnsureFresh(force).finally(() => {}); } }
+async function shutdown() {
+        stopping = true;
+\t\trunning?.logger.info({ reason }, "server shutting down");
+}`;
+  const { runInNewContext } = await import('node:vm');
+  const events = [];
+  const guarded = patchSource(source);
+  assert(guarded);
+  const run = runInNewContext(guarded + '\nglobalThis[Symbol.for("kimbox.oauth.lifecycle.v1")] = guard; postTokenGrantWithRetry;', {
+    tokenFromResponse: () => true, guard: { response(status) { events.push(status); } },
+  });
+  assert.equal(await run({}, { grant_type: 'switch_workspace' }), true);
+  assert.deepEqual(events, []);
+  assert.equal(await run({}, { grant_type: 'refresh_token' }), true);
+  assert.deepEqual(events, [200]);
+  assert.equal(patchSource(source.replace('params, options, classifyHttpError', 'other, options, classifyHttpError')), undefined);
+  assert.equal(patchSource(source.replace('access_token"]', 'unknown"]')), undefined);
+});
