@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">口袋Kimi</string>
+    <string name="staging_available">可选 %1$d 个文件 · %2$s</string>
+    <string name="staging_packing">正在生成 ZIP</string>
+    <string name="staging_packing_hint">每组包含对话、原始正文和附件。\n请稍候，完成前可点下方取消。</string>
+    <string name="staging_selected">已选 %1$d</string>
+    <string name="staging_group_info">%1$s · %2$d 个文件 · %3$s</string>
+    <string name="staging_file_count">文件 · %1$d</string>
+    <string name="staging_gallery">其他图片 · %1$d 张</string>
+    <string name="staging_local_only">分享后不会自动发送给 Kimi。</string>
+    <string name="staging_limits">单个文件最大 2 GB，合计最多 4 GB。超过限制的文件会列在未保存清单中。</string>
 </resources>

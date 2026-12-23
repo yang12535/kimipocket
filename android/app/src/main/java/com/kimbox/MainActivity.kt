@@ -385,6 +385,8 @@ class MainActivity : Activity() {
             Ui.row(this, p, "⇪", "文件中转站",
                 if (staged.isEmpty()) "收纳从其他 App 分享来的文件"
                 else "${staged.size} 个文件 · ${Ui.formatSize(stagedBytes)}",
+                trailing = if (staged.isEmpty()) "›" else "管理 ›",
+                trailingColor = if (staged.isEmpty()) p.sub else p.text,
                 inCard = true) {
                 sheet.dismiss(); showStagingManager()
             },
@@ -773,25 +775,102 @@ class MainActivity : Activity() {
         val files = StagingArea.list(this)
         val bytes = StagingArea.totalSize(files)
         val sheet = Ui.Sheet(this, p, "文件中转站",
-            if (files.isEmpty()) "从其他 App 分享文字或文件到口袋Kimi，会先保存在这里"
+            if (files.isEmpty()) "从其他 App 分享文字或文件，会先保存在本机"
             else "${files.size} 个文件 · 共 ${Ui.formatSize(bytes)}；上传后仍会保留")
         sheet.maxBodyHeight(0.6f)
         if (files.isEmpty()) {
-            sheet.add(TextView(this).apply {
-                text = "还没有文件。\n\n" +
-                    "从相册、文件管理器分享文件，或在微信中多选聊天记录后点「邮件发送」，再选择「口袋Kimi」。分享正文会另存为 TXT 文件。\n\n" +
-                    if (Build.VERSION.SDK_INT < 28) {
-                        "回到本机对话，点击添加文件时选择「文件中转站」即可上传；Android 8 的外部浏览器远程控制页无法使用。"
-                    } else {
-                        "回到本机或内置远程控制对话，点击添加文件时选择「文件中转站」即可上传。"
-                    }
-                textSize = 14f
-                setTextColor(p.sub)
-                setLineSpacing(dp(3).toFloat(), 1f)
-                setPadding(dp(14), dp(12), dp(14), dp(14))
+            sheet.add(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(16), dp(20), dp(16), dp(18))
                 background = Ui.rounded(p.surface, dp(14).toFloat())
+                addView(TextView(this@MainActivity).apply {
+                    text = "↑"
+                    textSize = 22f
+                    gravity = Gravity.CENTER
+                    minimumWidth = dp(48)
+                    minimumHeight = dp(48)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setTextColor(p.text)
+                    background = Ui.rounded(p.bg, dp(12).toFloat())
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+                addView(TextView(this@MainActivity).apply {
+                    text = "还没有文件"
+                    textSize = 16f
+                    gravity = Gravity.CENTER
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(p.text)
+                    setPadding(0, dp(12), 0, 0)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = resources.getString(R.string.staging_local_only)
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(p.sub)
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                    setPadding(0, dp(4), 0, 0)
+                })
             }, topMarginDp = 4)
-            sheet.addFooter(Ui.button(this, p, "关闭", primary = true) { sheet.dismiss() })
+            fun guideStep(label: String, title: String, body: String) {
+                sheet.add(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                    setPadding(dp(14), dp(11), dp(14), dp(11))
+                    background = Ui.rounded(p.surface, dp(12).toFloat())
+                    addView(TextView(this@MainActivity).apply {
+                        text = label
+                        textSize = 12f
+                        gravity = Gravity.CENTER
+                        minimumWidth = dp(28)
+                        minimumHeight = dp(28)
+                        setPadding(dp(7), dp(3), dp(7), dp(3))
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setTextColor(p.text)
+                        background = Ui.rounded(p.bg, dp(12).toFloat())
+                    }, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(1) })
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(10), 0, 0, 0)
+                        addView(TextView(this@MainActivity).apply {
+                            text = title
+                            textSize = 14f
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            setTextColor(p.text)
+                        })
+                        addView(TextView(this@MainActivity).apply {
+                            text = body
+                            textSize = 13f
+                            setTextColor(p.sub)
+                            setLineSpacing(dp(2).toFloat(), 1f)
+                            setPadding(0, dp(3), 0, 0)
+                        })
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                }, topMarginDp = 10)
+            }
+            guideStep("1", "从其他 App 分享",
+                "从相册、文件管理器直接分享，或在微信中多选聊天记录后点「邮件发送」，再选择「口袋Kimi」。分享正文会另存为 TXT 文件。")
+            guideStep("2", "在对话里上传",
+                if (Build.VERSION.SDK_INT < 28) {
+                    "回到本机对话，点击添加文件时选择「文件中转站」。\nAndroid 8 的外部浏览器远程控制页无法使用中转站。"
+                } else {
+                    "回到本机或内置远程控制对话，点击添加文件时选择「文件中转站」。"
+                })
+            sheet.add(TextView(this).apply {
+                text = "上传后仍会保留，直到手动删除。"
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(p.sub)
+                setPadding(dp(6), dp(8), dp(6), 0)
+            }, topMarginDp = 6)
+            sheet.addFooter(Ui.button(this, p, "关闭", primary = true) { sheet.dismiss() }.apply {
+                minimumHeight = dp(48)
+            })
         } else {
             val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
             for (group in StagingGroups.list(this, files)) {
@@ -804,16 +883,26 @@ class MainActivity : Activity() {
                 }
                 val f = group.files.single()
                 sheet.group(null, Ui.row(this, p, "▤", f.name,
-                    "${Ui.formatSize(f.length())} · ${fmt.format(java.util.Date(f.lastModified()))}", inCard = true) {
+                    "${Ui.formatSize(f.length())} · ${fmt.format(java.util.Date(f.lastModified()))}",
+                    trailing = null, inCard = true) {
                     sheet.dismiss()
                     showStagedFileActions(f)
                 }, topMarginDp = 4)
             }
-            sheet.addFooter(Ui.buttonRow(this,
-                Ui.button(this, p, "清空全部", primary = false) {
-                    sheet.dismiss(); confirmClearStaging(files)
-                },
-                Ui.button(this, p, "关闭", primary = true) { sheet.dismiss() }))
+            val clear = Ui.button(this, p, "清空全部", primary = false) {
+                sheet.dismiss(); confirmClearStaging(files)
+            }
+            val clearTint = Color.argb(if (p.dark) 44 else 24, Color.red(p.danger), Color.green(p.danger), Color.blue(p.danger))
+            val clearFill = Ui.rounded(clearTint, dp(12).toFloat(), p.danger, dp(1))
+            clear.background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(clearTint), clearFill,
+                Ui.rounded(Color.WHITE, dp(12).toFloat()))
+            clear.setTextColor(if (p.dark) p.danger else Color.rgb(174, 35, 35))
+            clear.minimumHeight = dp(48)
+            sheet.addFooter(Ui.buttonRow(this, clear,
+                Ui.button(this, p, "关闭", primary = true) { sheet.dismiss() }.apply {
+                    minimumHeight = dp(48)
+                }))
         }
         sheet.add(Ui.footnote(this, p,
             "删除中转站文件不会影响工作区、会话附件或其他 App 数据"), topMarginDp = 12)
@@ -822,8 +911,10 @@ class MainActivity : Activity() {
 
     private fun showStagedGroup(group: StagingGroup) {
         val sheet = Ui.Sheet(this, palette, group.title, "${group.date} · ${group.files.size} 个文件")
+        sheet.maxBodyHeight(0.6f)
         StagingViews.detail(sheet, group, group.files) { file ->
-            sheet.group(null, Ui.row(this, palette, "▤", file.name, Ui.formatSize(file.length()), inCard = true) {
+            sheet.group(null, Ui.row(this, palette, "▤", file.name, Ui.formatSize(file.length()),
+                trailing = null, inCard = true) {
                 sheet.dismiss()
                 showStagedFileActions(file) { showStagedGroup(group) }
             }, topMarginDp = 4)
@@ -831,7 +922,7 @@ class MainActivity : Activity() {
         sheet.addFooter(Ui.button(this, palette, "返回中转站", true) {
             sheet.dismiss()
             showStagingManager()
-        })
+        }.apply { minimumHeight = dp(48) })
         sheet.dialog.setOnCancelListener { showStagingManager() }
         sheet.show()
     }
@@ -843,16 +934,35 @@ class MainActivity : Activity() {
             return
         }
         val p = palette
-        val sheet = Ui.Sheet(this, p, file.name, Ui.formatSize(file.length()))
+        val sheet = Ui.Sheet(this, p, "文件详情", Ui.formatSize(file.length()))
+        sheet.maxBodyHeight(0.58f)
         sheet.add(TextView(this).apply {
-            text = file.absolutePath
-            textSize = 12.5f
-            typeface = android.graphics.Typeface.MONOSPACE
+            text = file.name
+            textSize = 16f
             setTextColor(p.text)
             setTextIsSelectable(true)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = Ui.rounded(p.surface, dp(12).toFloat())
+        })
+        sheet.add(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(13))
+            background = Ui.rounded(p.surface, dp(12).toFloat(), p.divider, dp(1))
+            addView(TextView(this@MainActivity).apply {
+                text = "文件路径"
+                textSize = 12f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(p.sub)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = file.absolutePath
+                textSize = 12.5f
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextColor(p.text)
+                setTextIsSelectable(true)
+                setLineSpacing(dp(2).toFloat(), 1f)
+                setPadding(0, dp(6), 0, 0)
+            })
         }, topMarginDp = 10)
+        sheet.add(Ui.pill(this, p, "本机暂存 · 不自动上传", p.sub, showDot = false), topMarginDp = 10)
         val copy = Ui.button(this, p, "复制路径", primary = false) {
             val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(
@@ -865,13 +975,21 @@ class MainActivity : Activity() {
             sheet.dismiss()
             confirmDeleteStaged(file)
         }
-        delete.background = Ui.rounded(p.danger, dp(12).toFloat())
-        delete.setTextColor(Color.WHITE)
+        val dangerTint = Color.argb(if (p.dark) 44 else 24, Color.red(p.danger), Color.green(p.danger), Color.blue(p.danger))
+        val deleteFill = Ui.rounded(dangerTint, dp(12).toFloat(), p.danger, dp(1))
+        delete.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(dangerTint), deleteFill,
+            Ui.rounded(Color.WHITE, dp(12).toFloat()))
+        delete.setTextColor(if (p.dark) p.danger else Color.rgb(174, 35, 35))
+        copy.minimumHeight = dp(48)
+        delete.minimumHeight = dp(48)
         sheet.addFooter(Ui.buttonRow(this, copy, delete))
-        sheet.addFooter(Ui.button(this, p, "返回", primary = true) {
+        val backButton = Ui.button(this, p, "返回", primary = true) {
             sheet.dismiss()
             back()
-        })
+        }
+        backButton.minimumHeight = dp(48)
+        sheet.addFooter(backButton)
         sheet.dialog.setOnCancelListener { back() }
         sheet.show()
     }
