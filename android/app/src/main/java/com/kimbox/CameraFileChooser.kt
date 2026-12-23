@@ -6,13 +6,24 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
-import android.webkit.ValueCallback
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.MimeTypeMap
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient.FileChooserParams
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
+import com.kimbox.Ui.dp
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -193,12 +204,77 @@ class CameraFileChooser(
             ))
         }
         if (staged.isNotEmpty()) {
-            s.add(Ui.row(
-                a = activity, p = palette, icon = "⇪", title = "文件中转站",
-                subtitle = "${staged.size} 个文件 · ${Ui.formatSize(StagingArea.totalSize(staged))}",
-                trailing = null,
-                onClick = { dismissSheet(); showStagingPicker() },
-            ), topMarginDp = 6)
+            val entryRadius = activity.dp(14).toFloat()
+            val entryBg = if (palette.dark) Color.rgb(34, 61, 44)
+                else Color.rgb(235, 247, 238)
+            val entryLine = if (palette.dark) Color.rgb(62, 108, 76)
+                else Color.rgb(179, 222, 190)
+            val entrySecondary = if (palette.dark) Color.rgb(205, 230, 213)
+                else Color.rgb(64, 105, 77)
+            val entryAction = if (palette.dark) Color.rgb(146, 224, 172)
+                else Color.rgb(22, 101, 52)
+            val entryBgDrawable = Ui.rounded(entryBg, entryRadius, entryLine, activity.dp(1))
+            val entryMask = Ui.rounded(Color.WHITE, entryRadius)
+            val entryPressed = if (palette.dark) Color.argb(40, 255, 255, 255)
+                else Color.argb(24, 0, 0, 0)
+            val entryCard = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = activity.dp(68)
+                setPadding(activity.dp(12), activity.dp(12), activity.dp(12), activity.dp(12))
+                background = RippleDrawable(
+                    ColorStateList.valueOf(entryPressed),
+                    entryBgDrawable,
+                    entryMask,
+                )
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { dismissSheet(); showStagingPicker() }
+            }
+            val entryIcon = TextView(activity).apply {
+                text = "↑"
+                textSize = 19f
+                gravity = Gravity.CENTER
+                setTextColor(palette.text)
+                background = Ui.rounded(
+                    if (palette.dark) palette.surface else Color.WHITE,
+                    activity.dp(12).toFloat(),
+                )
+            }
+            entryCard.addView(entryIcon, LinearLayout.LayoutParams(
+                activity.dp(40), activity.dp(40)
+            ))
+            val entryTexts = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(activity.dp(12), 0, 0, 0)
+            }
+            entryTexts.addView(TextView(activity).apply {
+                text = "文件中转站"
+                textSize = 16f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(palette.text)
+                setLineSpacing(0f, 1.15f)
+            })
+            entryTexts.addView(TextView(activity).apply {
+                text = resources.getString(R.string.staging_available, staged.size, Ui.formatSize(StagingArea.totalSize(staged)))
+                textSize = 12.5f
+                setTextColor(entrySecondary)
+                setPadding(0, activity.dp(2), 0, 0)
+                setLineSpacing(0f, 1.2f)
+            })
+            entryTexts.addView(TextView(activity).apply {
+                text = "从中转站选择 ›"
+                textSize = 12.5f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(entryAction)
+                setPadding(0, activity.dp(2), 0, 0)
+            })
+            entryCard.addView(entryTexts, LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            ))
+            s.add(entryCard, topMarginDp = 6)
         }
         s.add(Ui.row(
             a = activity, p = palette, icon = "▤", title = "选择文件",
@@ -244,26 +320,41 @@ class CameraFileChooser(
         val s = Ui.Sheet(
             activity, palette, detail?.title ?: "文件中转站",
             when {
-                canPack && multiple -> "选齐整组会上传一个 ZIP，单选附件保留原文件"
+                canPack && multiple -> "选齐整组会打包成一个 ZIP，也可单独选文件"
+                canPack -> "可上传整组 ZIP，或点选单个文件直接上传"
+                detail != null && detail.wechat && !acceptsZip -> "此处不支持 ZIP，请单独选择文件"
                 detail != null -> "${detail.date} · ${if (multiple) "可多选" else "点选一个文件上传"}"
-                packable.isNotEmpty() && multiple -> "勾选微信记录会打包为 ZIP，点右侧可单选文件"
-                !acceptsZip && groups.any { it.wechat } -> "当前输入框不支持 ZIP，可点开记录选择单个文件"
+                packable.isNotEmpty() && multiple -> "勾选整组微信记录可打包为 ZIP，点标题可选单个文件"
+                !acceptsZip && groups.any { it.wechat } -> "此处不支持 ZIP，请点开微信记录选择单个文件"
                 groups.none { it.grouped } -> if (multiple) "选择要上传的文件（可多选）" else "点选一个文件上传"
-                multiple -> "勾选整组，或点右侧查看记录并选择文件"
-                else -> "点开记录后选择一个文件上传"
+                multiple -> "勾选整组，或点标题查看并选择文件"
+                else -> "点开记录选择文件，或直接点选单个文件"
             },
         )
         s.maxBodyHeight(0.65f)
         if (!anyType && mimes.isNotEmpty()) {
-            s.add(Ui.footnote(activity, palette, "仅显示符合当前输入框类型限制的文件"), 2)
+            s.add(Ui.footnote(activity, palette, "仅显示当前输入框允许的文件类型"), 2)
         }
         fun back() {
             dismissSheet()
             if (detail == null) finish(null) else showStagingPicker()
         }
+        val stagingRadius = activity.dp(14).toFloat()
         val upload = Ui.button(activity, palette, "上传", primary = true) {
             if (selected.isNotEmpty()) deliverStaged(selected.toList(), packages())
         }
+        upload.minimumHeight = activity.dp(48)
+
+        val selectionCard = TextView(activity).apply {
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(palette.text)
+            setLineSpacing(0f, 1.15f)
+            background = Ui.rounded(palette.surface, stagingRadius)
+            setPadding(activity.dp(12), activity.dp(9), activity.dp(12), activity.dp(9))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+
         fun refreshUpload() {
             val unsupported = !acceptsZip && groups.any { group ->
                 group.wechat && group.files.size > 1 && selected.containsAll(group.files)
@@ -271,43 +362,118 @@ class CameraFileChooser(
             upload.isEnabled = selected.isNotEmpty() && !unsupported
             val archives = packages()
             val count = selected.size - archives.sumOf { it.files.size } + archives.size
-            upload.text = when {
-                unsupported -> "整组需支持 ZIP"
-                selected.isEmpty() -> "上传"
-                archives.isEmpty() -> "上传 ($count)"
-                count == 1 -> "上传 ZIP"
-                count == archives.size -> "上传 ZIP ($count)"
-                else -> "上传 $count 项（含 ZIP）"
+            upload.contentDescription = when {
+                unsupported -> "暂不能上传，整组需支持 ZIP"
+                selected.isEmpty() -> "上传，尚未选择文件"
+                archives.isEmpty() -> "上传 $count 项"
+                count == 1 -> "上传 1 个 ZIP"
+                count == archives.size -> "上传 $count 个 ZIP"
+                else -> "上传 $count 项，含 ${archives.size} 个 ZIP"
             }
             upload.alpha = if (upload.isEnabled) 1f else 0.55f
+            selectionCard.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
+            selectionCard.setTextColor(if (unsupported && !palette.dark) Color.rgb(174, 35, 35)
+                else if (unsupported) palette.danger else palette.text)
+            selectionCard.text = when {
+                unsupported -> "不支持整组 ZIP，请取消勾选组内的部分文件"
+                archives.isEmpty() -> "已选 $count 个文件"
+                count > archives.size -> "已选 $count 项 · ${archives.size} 个 ZIP 和 ${count - archives.size} 个文件"
+                else -> "已选 $count 个 ZIP"
+            }
         }
+
         fun addFile(file: File) {
             val size = Ui.formatSize(file.length())
             if (multiple) {
-                s.group(null, Ui.checkRow(activity, palette, file.name, size, file in selected, true) { checked ->
+                val fileRow = Ui.checkRow(activity, palette, file.name, size, file in selected, true) { checked ->
                     if (checked) selected.add(file) else {
                         selected.remove(file)
                         if (detail != null) wholeChats.remove(detail.id)
                         trimSelection()
                     }
                     refreshUpload()
-                }, topMarginDp = 4)
+                }
+                fileRow.minimumHeight = activity.dp(56)
+                val fileCard = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = Ui.rounded(palette.surface, stagingRadius)
+                    clipToOutline = true
+                    setPadding(activity.dp(8), activity.dp(2), activity.dp(4), activity.dp(2))
+                    addView(fileRow, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ))
+                }
+                s.add(fileCard, 6)
             } else {
-                s.group(null, Ui.row(activity, palette, "▤", file.name, size, trailing = null, inCard = true) {
-                    deliverStaged(listOf(file))
-                }, topMarginDp = 4)
+                val filePressed = if (palette.dark) Color.argb(40, 255, 255, 255)
+                    else Color.argb(24, 0, 0, 0)
+                val fileCard = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = activity.dp(60)
+                    setPadding(activity.dp(14), activity.dp(10), activity.dp(12), activity.dp(10))
+                    background = RippleDrawable(
+                        ColorStateList.valueOf(filePressed),
+                        Ui.rounded(palette.surface, stagingRadius),
+                        Ui.rounded(Color.WHITE, stagingRadius),
+                    )
+                    clipToOutline = true
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { deliverStaged(listOf(file)) }
+                }
+                fileCard.addView(TextView(activity).apply {
+                    text = "▤"
+                    textSize = 17f
+                    gravity = Gravity.CENTER
+                    setTextColor(palette.text)
+                    background = Ui.rounded(
+                        if (palette.dark) Color.rgb(58, 58, 64) else Color.WHITE,
+                        activity.dp(10).toFloat(),
+                    )
+                }, LinearLayout.LayoutParams(
+                    activity.dp(38), activity.dp(38)
+                ))
+                val fileTexts = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(activity.dp(12), 0, activity.dp(8), 0)
+                }
+                fileTexts.addView(TextView(activity).apply {
+                    text = file.name
+                    textSize = 15.5f
+                    setTextColor(palette.text)
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setLineSpacing(0f, 1.15f)
+                })
+                fileTexts.addView(TextView(activity).apply {
+                    text = size
+                    textSize = 12.5f
+                    setTextColor(palette.sub)
+                    setPadding(0, activity.dp(2), 0, 0)
+                })
+                fileCard.addView(fileTexts, LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                ))
+                s.add(fileCard, 6)
             }
         }
+
         if (detail != null) {
             if (canPack) {
-                s.add(Ui.button(activity, palette,
+                val wholeGroupButton = Ui.button(activity, palette,
                     if (multiple) "选择整组（ZIP）" else "整组上传 ZIP", false) {
                     if (multiple) {
                         wholeChats.add(detail.id)
                         selected.addAll(detail.files)
                         back()
                     } else deliverStaged(detail.files, listOf(detail))
-                }, 2)
+                }
+                wholeGroupButton.minimumHeight = activity.dp(48)
+                s.add(wholeGroupButton, 4)
             }
             StagingViews.detail(s, detail, detail.files.filter { it in eligible }, ::addFile)
         } else {
@@ -335,8 +501,17 @@ class CameraFileChooser(
             }
         }
         val close = Ui.button(activity, palette, if (detail == null) "取消" else "返回", false, ::back)
+        close.minimumHeight = activity.dp(48)
         refreshUpload()
-        s.addFooter(if (multiple) Ui.buttonRow(activity, close, upload) else close)
+        if (multiple) {
+            s.addFooter(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(selectionCard, LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = activity.dp(10)
+                })
+                addView(Ui.buttonRow(activity, close, upload))
+            })
+        } else s.addFooter(close)
         s.dialog.setOnCancelListener { if (sheet === s) back() }
         s.dialog.setOnDismissListener { if (sheet === s) sheet = null }
         sheet = s
@@ -393,9 +568,54 @@ class CameraFileChooser(
     private fun packAndDeliver(files: List<File>, archives: List<StagingGroup>) {
         val app = activity.applicationContext
         dismissSheet()
-        val progress = Ui.Sheet(activity, palette, "正在打包微信聊天记录",
-            "每组生成一个 ZIP，包含对话、原始正文和附件")
-        progress.addFooter(Ui.button(activity, palette, "取消", false) { cancel() })
+        val packingRadius = activity.dp(14).toFloat()
+        val packingBg = if (palette.dark) Color.rgb(34, 61, 44)
+            else Color.rgb(235, 247, 238)
+        val packingLine = if (palette.dark) Color.rgb(62, 108, 76)
+            else Color.rgb(179, 222, 190)
+        val packingNote = if (palette.dark) Color.rgb(205, 230, 213)
+            else Color.rgb(64, 105, 77)
+        val packingAccent = if (palette.dark) Color.rgb(146, 224, 172)
+            else Color.rgb(7, 153, 86)
+        val progress = Ui.Sheet(activity, palette, "正在打包微信记录",
+            "文件中转站 · 每组 1 个 ZIP")
+        val packingCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = Ui.rounded(packingBg, packingRadius, packingLine, activity.dp(1))
+            setPadding(activity.dp(14), activity.dp(14), activity.dp(14), activity.dp(14))
+            addView(ProgressBar(activity, null, android.R.attr.progressBarStyleSmall).apply {
+                isIndeterminate = true
+                indeterminateTintList = ColorStateList.valueOf(packingAccent)
+            }, LinearLayout.LayoutParams(
+                activity.dp(28), activity.dp(28)
+            ))
+            addView(TextView(activity).apply {
+                text = resources.getString(R.string.staging_packing)
+                textSize = 15f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(palette.text)
+                gravity = Gravity.CENTER_HORIZONTAL
+                setLineSpacing(0f, 1.15f)
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = activity.dp(10) })
+            addView(TextView(activity).apply {
+                text = resources.getString(R.string.staging_packing_hint)
+                textSize = 13f
+                setTextColor(packingNote)
+                gravity = Gravity.CENTER_HORIZONTAL
+                setLineSpacing(0f, 1.2f)
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = activity.dp(6) })
+        }
+        progress.add(packingCard)
+        val cancelButton = Ui.button(activity, palette, "取消", false) { cancel() }
+        cancelButton.minimumHeight = activity.dp(48)
+        progress.addFooter(cancelButton)
         progress.dialog.setOnCancelListener { cancel() }
         sheet = progress
         try {

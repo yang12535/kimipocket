@@ -5,19 +5,24 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import com.kimbox.Ui.dp
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import java.util.concurrent.Executors
 
 /**
  * 系统分享接收页。文件先完整写入隐藏批次，只有整批结束才在主线程一次性公开。
@@ -61,29 +66,70 @@ class ShareReceiveActivity : Activity() {
             return
         }
 
+        val p = palette
         val sheet = Ui.Sheet(
-            this, palette, "保存到文件中转站",
-            "文件只保存在本机，不会自动发送给 Kimi；单文件上限 2 GB，总容量 4 GB",
+            this, p, "保存到文件中转站",
+            "文件先存本机，不会自动发送给 Kimi",
         )
+        sheet.maxBodyHeight(0.6f)
+        val progressCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = Ui.rounded(p.surface, dp(14).toFloat(), p.divider, dp(1))
+        }
         val status = TextView(this).apply {
             text = "正在读取分享内容…"
-            textSize = 14f
-            setTextColor(palette.text)
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(p.text)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)
         }
+        progressCard.addView(status, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
             max = PROGRESS_MAX
-            progressTintList = ColorStateList.valueOf(palette.accent)
-            indeterminateTintList = ColorStateList.valueOf(palette.accent)
+            progressTintList = ColorStateList.valueOf(p.accent)
+            indeterminateTintList = ColorStateList.valueOf(p.accent)
+            minimumHeight = dp(6)
         }
+        progressCard.addView(bar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(8)
+        ).apply { topMargin = dp(12) })
         val detail = TextView(this).apply {
             textSize = 12.5f
-            setTextColor(palette.sub)
+            setTextColor(p.sub)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(0, dp(7), 0, 0)
         }
-        sheet.add(status, topMarginDp = 8)
-        sheet.add(bar, topMarginDp = 12)
-        sheet.add(detail, topMarginDp = 6)
-        sheet.addFooter(Ui.button(this, palette, "取消", primary = false) { requestCancel() })
+        progressCard.addView(detail, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(2) })
+        sheet.add(progressCard, topMarginDp = 10)
+        sheet.add(TextView(this).apply {
+            text = resources.getString(R.string.staging_limits)
+            textSize = 12f
+            setTextColor(p.sub)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(14), dp(10), dp(14), dp(11))
+            background = Ui.rounded(p.surface, dp(12).toFloat())
+        }, topMarginDp = 10)
+        sheet.add(TextView(this).apply {
+            text = if (Build.VERSION.SDK_INT < 28) {
+                "Android 8 请在本机对话中使用文件中转站。"
+            } else {
+                "保存完成后，可在对话添加文件时选择「文件中转站」。"
+            }
+            textSize = 12f
+            setTextColor(p.sub)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(4), dp(10), dp(4), 0)
+        }, topMarginDp = 0)
+        val cancel = Ui.button(this, p, "取消", primary = false) { requestCancel() }
+        cancel.minimumHeight = dp(48)
+        sheet.addFooter(cancel)
         sheet.dialog.setCanceledOnTouchOutside(false)
         // 返回键和按钮都走同一条立即退出路径，不允许框关了透明 Activity 还留着。
         sheet.dialog.setOnCancelListener { requestCancel() }
@@ -229,16 +275,44 @@ class ShareReceiveActivity : Activity() {
             return
         }
 
-        val message = buildString {
-            if (saved.isNotEmpty()) append("已保存 ${saved.size} 个文件。\n\n")
-            append("以下文件未保存：\n")
-            failed.take(8).forEach { append("• ${it.name.take(80)}：${it.reason}\n") }
-            if (failed.size > 8) append("…另有 ${failed.size - 8} 个未列出\n")
-            if (saved.isEmpty()) append("\n中转站原有内容未改变。")
-        }.trim()
+        val p = palette
+        val summary = if (saved.isEmpty()) "中转站原有内容未改变。"
+            else "已保存 ${saved.size} 个文件，另有 ${failed.size} 个未保存。"
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), dp(8))
+            setBackgroundColor(p.bg)
+            addView(TextView(this@ShareReceiveActivity).apply {
+                text = summary
+                textSize = 14f
+                setTextColor(p.text)
+                setPadding(0, dp(4), 0, dp(12))
+            })
+            failed.take(8).forEachIndexed { index, file ->
+                if (index > 0) addView(View(this@ShareReceiveActivity).apply {
+                    setBackgroundColor(p.divider)
+                }, LinearLayout.LayoutParams(-1, maxOf(1, dp(1) / 2)))
+                addView(TextView(this@ShareReceiveActivity).apply {
+                    text = file.name.take(80)
+                    textSize = 14f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(p.text)
+                    setPadding(0, dp(10), 0, dp(3))
+                })
+                addView(TextView(this@ShareReceiveActivity).apply {
+                    text = file.reason
+                    textSize = 13f
+                    setTextColor(if (p.dark) p.danger else android.graphics.Color.rgb(174, 35, 35))
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                    setPadding(0, 0, 0, dp(10))
+                })
+            }
+            if (failed.size > 8) addView(Ui.footnote(this@ShareReceiveActivity, p,
+                "另有 ${failed.size - 8} 个未列出"))
+        }
         AlertDialog.Builder(this)
             .setTitle(if (saved.isEmpty()) "未能保存文件" else "部分文件未保存")
-            .setMessage(message)
+            .setView(android.widget.ScrollView(this).apply { addView(list) })
             .setPositiveButton("知道了") { _, _ -> finish() }
             .setCancelable(true)
             .setOnCancelListener { finish() }
