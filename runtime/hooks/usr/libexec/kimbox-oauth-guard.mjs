@@ -9,6 +9,8 @@ const REFRESH = 'const promise = this.doEnsureFresh(force).finally(() => {';
 const SHUTDOWN = 'stopping = true;\n\t\trunning?.logger.info({ reason }, "server shutting down");';
 const RESPONSE = 'if (status === 200 && typeof data["access_token"] === "string") return tokenFromResponse(data);';
 const REFRESH_FUNCTION = 'async function refreshAccessToken(config, refreshToken, options) {';
+const GRANT_HELPER = 'async function postTokenGrantWithRetry(config, params, options, classifyHttpError, exhaustedError) {';
+const SHARED_REFRESH = 'return postTokenGrantWithRetry(config, {\n\t\tclient_id: config.clientId,\n\t\tgrant_type: "refresh_token",';
 const GUARD = 'globalThis[Symbol.for("kimbox.oauth.lifecycle.v1")]';
 
 export function createGuard({ timeoutMs = 105_000, log = (line) => console.error(line) } = {}) {
@@ -67,9 +69,17 @@ export function patchSource(source) {
   const once = (needle) => source.indexOf(needle) >= 0 && source.indexOf(needle) === source.lastIndexOf(needle);
   if (![REFRESH, SHUTDOWN, REFRESH_FUNCTION].every(once)) return undefined;
   const refreshStart = source.indexOf(REFRESH_FUNCTION);
-  const responseAt = source.indexOf(RESPONSE, refreshStart);
-  if (responseAt < 0 || responseAt - refreshStart > 5000) return undefined;
-  source = source.slice(0, responseAt) + `${GUARD}.response(status, data);\n\t\t` + source.slice(responseAt);
+  // 2.11 shares the response handler with workspace switches. Observe only
+  // refresh grants, and require the response to be inside the matching function.
+  const shared = source.startsWith(REFRESH_FUNCTION + '\n\t' + SHARED_REFRESH, refreshStart);
+  if (shared && !once(GRANT_HELPER)) return undefined;
+  const start = shared ? source.indexOf(GRANT_HELPER) : refreshStart;
+  const end = source.indexOf('\n}', start);
+  const responseAt = source.indexOf(RESPONSE, start);
+  if (end < 0 || responseAt < 0 || responseAt >= end || responseAt - start > 5000) return undefined;
+  if (source.lastIndexOf(RESPONSE, end) !== responseAt) return undefined;
+  const condition = shared ? 'if (params.grant_type === "refresh_token") ' : '';
+  source = source.slice(0, responseAt) + `${condition}${GUARD}.response(status, data);\n\t\t` + source.slice(responseAt);
   return source
     .replace(REFRESH, `const promise = ${GUARD}.track(() => this.doEnsureFresh(force)).finally(() => {`)
     .replace(SHUTDOWN, `${SHUTDOWN}\n\t\tawait ${GUARD}.drain();`);
