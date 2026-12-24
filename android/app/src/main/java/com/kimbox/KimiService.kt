@@ -217,6 +217,10 @@ class KimiService : Service() {
             val token = if (waitForServer(p, port, 45_000)) readServerToken(10_000) else null
             if (token != null) {
                 currentToken = token
+                com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(applicationContext, port, token) { !stopped && process === p && p.isAlive }
+            }
+            val engineUiReady = com.kimbox.upstreamcompat.WorkspaceTrustCore.shouldPublishEngineUi(token != null, stopped, process === p, p.isAlive)
+            if (engineUiReady) {
                 // Web UI 从 URL fragment 读 token（#token=...），fragment 不会随请求发出
                 // 先写 port 再写 url：UI 看到新 url 就会 loadUrl，此时 port 必须已就绪，
                 // 否则 shouldOverrideUrlLoading 会把引擎导航误判成外部链接跳浏览器

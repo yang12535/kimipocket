@@ -1,0 +1,85 @@
+package com.kimbox.upstreamcompat
+
+import android.app.Activity
+import android.content.Context
+import android.view.View
+import android.webkit.WebView
+import com.kimbox.KimiState
+import com.kimbox.Ui
+
+/** 上游 KCC 移动端兼容补丁统一入口。拆除步骤见仓库 upstream-compat/README.md。 */
+object UpstreamCompat {
+    @JvmStatic
+    fun shouldOverrideUrlLoading(
+        activity: Activity,
+        webView: WebView,
+        url: String,
+        isMainFrame: Boolean,
+        dark: Boolean,
+    ): Boolean {
+        if (!isMainFrame) return false
+        return when (val nav = DeviceRoute.classify(url, KimiState.port)) {
+            is DeviceNav.LocalFakeDevice -> {
+                DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, false, true)
+                true
+            }
+            is DeviceNav.OfficialRcDevice -> {
+                DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, nav.originHost, dark, false, false, nav.safeQuery)
+                true
+            }
+            null -> false
+        }
+    }
+
+    @JvmStatic
+    fun onVisitedHistoryChanged(
+        activity: Activity,
+        webView: WebView,
+        url: String?,
+        dark: Boolean,
+    ) {
+        url ?: return
+        val nav = DeviceRoute.classify(url, KimiState.port) as? DeviceNav.LocalFakeDevice ?: return
+        val committed = DeviceRoute.classify(webView.url.orEmpty(), KimiState.port) as? DeviceNav.LocalFakeDevice ?: return
+        if (committed.deviceId != nav.deviceId) return
+        DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, true, true)
+    }
+
+    @JvmStatic
+    fun openOfficialSettings(activity: Activity, webView: WebView) {
+        DesktopSettingsCompat.openOfficialSettings(activity, webView)
+    }
+
+    @JvmStatic
+    fun onPageFinished(webView: WebView, url: String?) {
+        KeyboardSwipeCompat.onPageFinished(webView, url)
+        DesktopSettingsCompat.onPageFinished(webView, url)
+    }
+
+    @JvmStatic
+    fun settingsMenuRow(activity: Activity, p: Ui.Palette, webView: WebView, beforeOpen: () -> Unit): View {
+        return Ui.row(
+            activity, p, "⚙", "官方完整设置",
+            "通用、账户、模型供应商、SSH、插件、实验室等完整设置",
+            inCard = true,
+        ) {
+            beforeOpen()
+            openOfficialSettings(activity, webView)
+        }
+    }
+
+    @JvmStatic
+    fun handleBackPressed(webView: WebView, onResult: (consumed: Boolean) -> Unit) {
+        DesktopSettingsCompat.handleBack(webView, onResult)
+    }
+
+    @JvmStatic
+    fun ensureDefaultWorkspaceTrusted(
+        context: Context,
+        port: Int,
+        token: String,
+        isEngineAlive: () -> Boolean = { true },
+    ): Boolean {
+        return WorkspaceTrustCompat.ensureDefaultWorkspaceTrusted(context, port, token, isEngineAlive)
+    }
+}

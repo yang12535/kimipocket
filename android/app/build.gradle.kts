@@ -75,3 +75,11 @@ val runtimePatches by tasks.registering(Sync::class) {
 }
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/runtimePatches"))
 tasks.named("preBuild").configure { dependsOn(runtimePatches) }
+
+// 上游兼容补丁独立放在 upstream-compat/，官方修复后按该目录 README 整目录拆除。
+val upstreamCompat = rootProject.file("../upstream-compat")
+android.sourceSets.getByName("main").apply {
+    java.srcDir(upstreamCompat.resolve("android"))
+    assets.srcDir(upstreamCompat.resolve("assets"))
+}
+android.sourceSets.getByName("test").java.srcDir(upstreamCompat.resolve("tests"))
