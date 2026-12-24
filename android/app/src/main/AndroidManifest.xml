@@ -54,7 +54,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 中转站文件的出口：只放行 files/staging 下的普通文件和 cache/chat-exports 下的成品 ZIP，供 WebView 上传读取 -->
+        <!-- 中转站文件的出口：只放行 files/staging 下的普通文件、cache/chat-exports 下的成品 ZIP 和 cache/text-packages 下的合并 TXT，供 WebView 上传读取 -->
         <provider
             android:name=".StagingProvider"
             android:authorities="${applicationId}.staging"

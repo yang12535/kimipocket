@@ -14,11 +14,12 @@ import java.io.FileNotFoundException
 
 /**
  * 「文件中转站」文件的只读出口，形如
- * `content://<包名>.staging/files/<文件名>`，供 WebView 的 `<input type=file>` 上传使用。
+ * `content://<包名>.staging/files/<文件名>`，供 WebView 的 `<input type=file>` 上传使用；
+ * 另提供 `exports`（整组微信 ZIP）与 `texts`（文本合并 TXT）两个只读缓存出口。
  *
  * 边界：
  * - manifest 注册为 exported=false，其他 App 默认打不开；
- * - 仅允许中转站普通文件和专用缓存目录的成品 ZIP，两个入口分开校验；
+ * - 仅允许中转站普通文件、专用缓存目录的成品 ZIP 与文本合并 TXT，三个入口分开校验；
  * - 符号链接、隐藏临时文件、目录、`..` 越界一律拒绝；
  * - 只支持只读打开，不提供 insert/update/delete。
  */
@@ -29,11 +30,18 @@ class StagingProvider : ContentProvider() {
         private const val AUTHORITY_SUFFIX = ".staging"
         private const val DIR = "files"
         private const val EXPORT = "exports"
+        private const val TEXT = "texts"
 
         fun archiveUri(context: Context, file: File): Uri {
             require(ChatArchive.isArchive(context, file))
             return Uri.Builder().scheme("content").authority(authority(context))
                 .appendPath(EXPORT).appendPath(file.name).build()
+        }
+
+        fun textPackageUri(context: Context, file: File): Uri {
+            require(TextPackage.isPackage(context, file))
+            return Uri.Builder().scheme("content").authority(authority(context))
+                .appendPath(TEXT).appendPath(file.name).build()
         }
 
         fun authority(context: Context): String = context.packageName + AUTHORITY_SUFFIX
@@ -58,6 +66,10 @@ class StagingProvider : ContentProvider() {
                 val file = File(ChatArchive.dir(context), segments[1])
                 return file.takeIf { ChatArchive.isArchive(context, it) }
             }
+            if (segments[0] == TEXT) {
+                val file = File(TextPackage.dir(context), segments[1])
+                return file.takeIf { TextPackage.isPackage(context, it) }
+            }
             if (segments[0] != DIR) return null
             val file = File(StagingArea.dir(context), segments[1])
             return if (StagingFiles.isManaged(StagingArea.dir(context), file)) file else null
@@ -70,6 +82,7 @@ class StagingProvider : ContentProvider() {
         val ctx = context ?: return null
         val file = fileFor(ctx, uri) ?: return null
         if (uri.pathSegments.first() == EXPORT) return "application/zip"
+        if (uri.pathSegments.first() == TEXT) return "text/plain"
         val extension = file.extension.lowercase()
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
             ?: "application/octet-stream"

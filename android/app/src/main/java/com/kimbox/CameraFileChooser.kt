@@ -85,10 +85,11 @@ class CameraFileChooser(
     private var pendingUri: Uri? = null
     private var sheet: Ui.Sheet? = null
     @Volatile private var done = false
-    private val wholeChats = mutableSetOf<String>()
     private val acceptsZip: Boolean get() = anyType || "zip" in extensions ||
         "application/zip" in mimes || "application/x-zip-compressed" in mimes || "application/*" in mimes
-    private val selected = linkedSetOf<File>()
+    private val acceptsTxt: Boolean get() = anyType || "txt" in extensions ||
+        "text/plain" in mimes || "text/*" in mimes
+    private val selection = StagingSelection()
 
     /** 面板取消或启动失败也会结束选择，不一定产生 onActivityResult。 */
     val isPending: Boolean get() = !done
@@ -107,6 +108,7 @@ class CameraFileChooser(
         parse(params)
         val app = activity.applicationContext
         archiveWorker.execute { runCatching { ChatArchive.purge(app) } }
+        archiveWorker.execute { runCatching { TextPackage.purge(app) } }
         try {
             CameraCaptureProvider.purge(activity)
         } catch (_: Exception) {
@@ -304,27 +306,48 @@ class CameraFileChooser(
     private fun showStagingPicker(request: StagingGroup? = null) {
         if (done || activity.isFinishing || activity.isDestroyed) return
         val staged = stagedFiles()
+        val renderSnapshots = StagingFiles.snapshot(staged).associateBy { it.file.absolutePath }
+        val stagingDir = StagingArea.dir(activity)
+        val prunedCount = selection.prune(stagingDir)
         val groups = StagingGroups.list(activity, staged)
-        val eligible = staged.filter(::matchesAccept).toSet()
         val detail = request?.let { old -> groups.find { it.id == old.id } }
-        val packable = groups.filter { it.wechat && acceptsZip }
+        // 只有完整导入且一个成员未少的多文件组才可整组 ZIP/TXT；单文件或残缺组只提供符合 accept 的散件。
+        val packable = if (acceptsZip) groups.filter {
+            it.wechat && it.body != null && it.completeBatch && it.files.size > 1
+        } else emptyList()
+        // 组内全部为 .txt 的纯文本组：整组选齐可安全合并为一个 TXT，不会漏掉图片等二进制附件。
+        val textPackable = if (acceptsTxt) groups.filter { group ->
+            !group.wechat && group.body != null && group.files.size > 1 && group.completeBatch &&
+                group.files.all(TextPackage::isTextFile)
+        } else emptyList()
+        val packableFiles = packable.flatMap { it.files }.toSet()
+        val eligible = staged.filter { it in packableFiles || matchesAccept(it) }.toSet()
         val canPack = detail != null && detail in packable
-        fun packages() = packable.filter { group ->
-            (group.files.size > 1 || group.id in wholeChats) && group.files.all { it in selected }
-        }
+        val canPackText = detail != null && detail in textPackable
+        fun packages() = packable.filter { group -> group.files.all { it in selection } }
+        fun textPackages() = textPackable.filter { group -> group.files.all { it in selection } }
         fun trimSelection() {
             // 限定格式的输入框只可接收整个 ZIP 或符合 accept 的散件。
-            selected.retainAll(eligible + packages().flatMap { it.files })
+            selection.retainOnly(eligible + packages().flatMap { it.files } + textPackages().flatMap { it.files })
         }
         trimSelection()
+        if (prunedCount > 0) toast("部分已选文件已变化，已取消勾选")
+        fun reloadPicker(message: String? = null) {
+            dismissSheet()
+            showStagingPicker()
+            if (message != null) toast(message)
+        }
         val s = Ui.Sheet(
             activity, palette, detail?.title ?: "文件中转站",
             when {
                 canPack && multiple -> "选齐整组会打包成一个 ZIP，也可单独选文件"
                 canPack -> "可上传整组 ZIP，或点选单个文件直接上传"
                 detail != null && detail.wechat && !acceptsZip -> "此处不支持 ZIP，请单独选择文件"
+                canPackText && multiple -> "选齐纯文本会合并打包成一个 TXT，也可单独选文件"
+                canPackText -> "可将纯文本整组打包为 1 个 TXT 上传"
                 detail != null -> "${detail.date} · ${if (multiple) "可多选" else "点选一个文件上传"}"
                 packable.isNotEmpty() && multiple -> "勾选整组微信记录可打包为 ZIP，点标题可选单个文件"
+                textPackable.isNotEmpty() && multiple -> "勾选纯文本组可打包为 1 个 TXT，点标题可单选"
                 !acceptsZip && groups.any { it.wechat } -> "此处不支持 ZIP，请点开微信记录选择单个文件"
                 groups.none { it.grouped } -> if (multiple) "选择要上传的文件（可多选）" else "点选一个文件上传"
                 multiple -> "勾选整组，或点标题查看并选择文件"
@@ -341,7 +364,10 @@ class CameraFileChooser(
         }
         val stagingRadius = activity.dp(14).toFloat()
         val upload = Ui.button(activity, palette, "上传", primary = true) {
-            if (selected.isNotEmpty()) deliverStaged(selected.toList(), packages())
+            if (selection.isNotEmpty) {
+                val files = selection.files
+                deliverStaged(files, packages(), textPackages(), selection.snapshotMapFor(files))
+            }
         }
         upload.minimumHeight = activity.dp(48)
 
@@ -357,38 +383,54 @@ class CameraFileChooser(
 
         fun refreshUpload() {
             val unsupported = !acceptsZip && groups.any { group ->
-                group.wechat && group.files.size > 1 && selected.containsAll(group.files)
+                group.wechat && group.files.size > 1 && selection.containsAll(group.files)
             }
-            upload.isEnabled = selected.isNotEmpty() && !unsupported
+            upload.isEnabled = selection.isNotEmpty && !unsupported
             val archives = packages()
-            val count = selected.size - archives.sumOf { it.files.size } + archives.size
+            val texts = textPackages()
+            val packCount = archives.size + texts.size
+            val count = selection.size - (archives + texts).sumOf { it.files.size } + packCount
             upload.contentDescription = when {
                 unsupported -> "暂不能上传，整组需支持 ZIP"
-                selected.isEmpty() -> "上传，尚未选择文件"
-                archives.isEmpty() -> "上传 $count 项"
-                count == 1 -> "上传 1 个 ZIP"
-                count == archives.size -> "上传 $count 个 ZIP"
-                else -> "上传 $count 项，含 ${archives.size} 个 ZIP"
+                selection.isEmpty -> "上传，尚未选择文件"
+                packCount == 0 -> "上传 $count 项"
+                texts.isEmpty() && count == 1 -> "上传 1 个 ZIP"
+                texts.isEmpty() && count == archives.size -> "上传 $count 个 ZIP"
+                texts.isEmpty() -> "上传 $count 项，含 ${archives.size} 个 ZIP"
+                archives.isEmpty() && texts.size == 1 && count == 1 -> "上传 1 个 TXT"
+                archives.isEmpty() && count == texts.size -> "上传 $count 个 TXT"
+                else -> "上传 $count 项（含 $packCount 个打包文件）"
             }
             upload.alpha = if (upload.isEnabled) 1f else 0.55f
-            selectionCard.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
+            selectionCard.visibility = if (selection.isEmpty) View.GONE else View.VISIBLE
             selectionCard.setTextColor(if (unsupported && !palette.dark) Color.rgb(174, 35, 35)
                 else if (unsupported) palette.danger else palette.text)
             selectionCard.text = when {
                 unsupported -> "不支持整组 ZIP，请取消勾选组内的部分文件"
-                archives.isEmpty() -> "已选 $count 个文件"
-                count > archives.size -> "已选 $count 项 · ${archives.size} 个 ZIP 和 ${count - archives.size} 个文件"
-                else -> "已选 $count 个 ZIP"
+                packCount == 0 -> "已选 $count 个文件"
+                texts.isEmpty() && count > archives.size ->
+                    "已选 $count 项 · ${archives.size} 个 ZIP 和 ${count - archives.size} 个文件"
+                texts.isEmpty() && count == 1 -> "已选 1 个 ZIP"
+                texts.isEmpty() -> "已选 $count 个 ZIP"
+                archives.isEmpty() && texts.size == 1 && count == 1 -> "已选 1 个 TXT（合并 ${texts.single().files.size} 段文本）"
+                archives.isEmpty() && count == texts.size -> "已选 $count 个 TXT"
+                archives.isEmpty() -> "已选 $count 项，含 ${texts.size} 个 TXT"
+                else -> "已选 $count 项（含 ${archives.size} 个 ZIP、${texts.size} 个 TXT）"
             }
         }
 
-        fun addFile(file: File) {
+        fun addFile(file: File, titleOverride: String? = null) {
             val size = Ui.formatSize(file.length())
+            val title = titleOverride ?: file.name
             if (multiple) {
-                val fileRow = Ui.checkRow(activity, palette, file.name, size, file in selected, true) { checked ->
-                    if (checked) selected.add(file) else {
-                        selected.remove(file)
-                        if (detail != null) wholeChats.remove(detail.id)
+                val fileRow = Ui.checkRow(activity, palette, title, size, file in selection, true) { checked ->
+                    if (checked) {
+                        if (!selection.select(listOf(file), renderSnapshots, stagingDir)) {
+                            reloadPicker("文件已变化，请重新勾选")
+                            return@checkRow
+                        }
+                    } else {
+                        selection.deselect(listOf(file))
                         trimSelection()
                     }
                     refreshUpload()
@@ -421,7 +463,7 @@ class CameraFileChooser(
                     clipToOutline = true
                     isClickable = true
                     isFocusable = true
-                    setOnClickListener { deliverStaged(listOf(file)) }
+                    setOnClickListener { deliverStaged(listOf(file), expectedSnapshots = renderSnapshots) }
                 }
                 fileCard.addView(TextView(activity).apply {
                     text = "▤"
@@ -440,7 +482,7 @@ class CameraFileChooser(
                     setPadding(activity.dp(12), 0, activity.dp(8), 0)
                 }
                 fileTexts.addView(TextView(activity).apply {
-                    text = file.name
+                    text = title
                     textSize = 15.5f
                     setTextColor(palette.text)
                     maxLines = 2
@@ -467,34 +509,61 @@ class CameraFileChooser(
                 val wholeGroupButton = Ui.button(activity, palette,
                     if (multiple) "选择整组（ZIP）" else "整组上传 ZIP", false) {
                     if (multiple) {
-                        wholeChats.add(detail.id)
-                        selected.addAll(detail.files)
-                        back()
-                    } else deliverStaged(detail.files, listOf(detail))
+                        if (selection.select(detail.files, renderSnapshots, stagingDir)) {
+                            back()
+                        } else {
+                            reloadPicker("文件已变化，请重新选择")
+                        }
+                    } else deliverStaged(detail.files, listOf(detail), expectedSnapshots = renderSnapshots)
                 }
                 wholeGroupButton.minimumHeight = activity.dp(48)
                 s.add(wholeGroupButton, 4)
             }
+            if (canPackText) {
+                val wholeTextButton = Ui.button(activity, palette,
+                    if (multiple) "选择整组（打包为 TXT）" else "整组打包为 TXT 上传", false) {
+                    if (multiple) {
+                        if (selection.select(detail.files, renderSnapshots, stagingDir)) {
+                            back()
+                        } else {
+                            reloadPicker("文件已变化，请重新选择")
+                        }
+                    } else deliverStaged(detail.files, emptyList(), listOf(detail), renderSnapshots)
+                }
+                wholeTextButton.minimumHeight = activity.dp(48)
+                s.add(wholeTextButton, 4)
+            }
             StagingViews.detail(s, detail, detail.files.filter { it in eligible }, ::addFile)
         } else {
             for (group in groups) {
-                val files = if (group in packable) group.files else group.files.filter { it in eligible }
+                // 单段纯文本分享在列表里直接点一下即可作为 .txt 上传，不必再进详情页找文件。
+                if (group.files.size == 1 && group.body != null && !group.wechat) {
+                    val single = group.files.single()
+                    if (single in eligible) {
+                        addFile(single, group.title)
+                        continue
+                    }
+                }
+                val files = if (group in packable || group in textPackable) group.files
+                    else group.files.filter { it in eligible }
                 if (files.isEmpty()) continue
                 if (!group.grouped) {
                     addFile(files.single())
                     continue
                 }
-                val toggle: ((Boolean) -> Unit)? = if (!multiple || (group.wechat && !acceptsZip)) null else { checked ->
+                val canZipGroup = group in packable
+                val toggle: ((Boolean) -> Unit)? = if (!multiple || (group.wechat && !canZipGroup)) null else toggle@{ checked ->
                     if (checked) {
-                        selected.addAll(files)
-                        if (group in packable) wholeChats.add(group.id)
+                        if (!selection.select(files, renderSnapshots, stagingDir)) {
+                            reloadPicker("文件已变化，请重新选择")
+                            return@toggle
+                        }
                     } else {
-                        selected.removeAll(files.toSet())
-                        wholeChats.remove(group.id)
+                        selection.deselect(files)
                     }
                     refreshUpload()
                 }
-                StagingViews.groupRow(s, group, files, selected, toggle) {
+                StagingViews.groupRow(s, group, files, selection.files.toSet(), toggle) {
                     dismissSheet()
                     showStagingPicker(group)
                 }
@@ -532,10 +601,12 @@ class CameraFileChooser(
     private fun eligibleStagedFiles(): List<File> {
         val all = stagedFiles()
         if (anyType) return all
-        if (!acceptsZip) return all.filter(::matchesAccept)
-        return StagingGroups.list(activity, all).flatMap {
-            if (it.wechat) it.files else it.files.filter(::matchesAccept)
-        }
+        val zipPackFiles = if (acceptsZip) {
+            StagingGroups.list(activity, all).filter {
+                it.wechat && it.body != null && it.completeBatch && it.files.size > 1
+            }.flatMap { it.files }.toSet()
+        } else emptySet()
+        return all.filter { it in zipPackFiles || matchesAccept(it) }
     }
 
     private fun matchesAccept(file: File): Boolean {
@@ -548,16 +619,44 @@ class CameraFileChooser(
         }
     }
 
-    /** 交付中转站文件；中途有文件被删掉时留在面板里让用户重选 */
-    private fun deliverStaged(files: List<File>, archives: List<StagingGroup> = emptyList()) {
+    /** 交付中转站文件（纯文本组打包为 TXT、微信整组打包为 ZIP、散件原样交付）；失败留在面板里让用户重选 */
+    private fun deliverStaged(
+        files: List<File>,
+        archives: List<StagingGroup> = emptyList(),
+        textArchives: List<StagingGroup> = emptyList(),
+        expectedSnapshots: Map<String, StagingFileSnapshot>? = null,
+    ) {
         if (files.isEmpty() || done) return
-        if (archives.isNotEmpty()) {
-            packAndDeliver(files, archives)
+        val stagingDir = StagingArea.dir(activity)
+        val snapshotsByPath = expectedSnapshots ?: StagingFiles.snapshot(files).associateBy { it.file.absolutePath }
+        val sourcesIntact = files.all { file ->
+            val snap = snapshotsByPath[file.absolutePath]
+            snap != null && StagingFiles.isManaged(stagingDir, file) && StagingFiles.matchesSnapshot(file, snap)
+        }
+        if (!sourcesIntact) {
+            toast("所选文件已变化，请重新选择")
+            selection.clear()
+            dismissSheet()
+            showStagingPicker()
+            return
+        }
+        if (archives.isNotEmpty() || textArchives.isNotEmpty()) {
+            packAndDeliver(files, archives, textArchives, snapshotsByPath)
+            return
+        }
+        if (files.any { !matchesAccept(it) }) {
+            toast("所选文件不符合当前格式要求，请重新选择")
+            selection.clear()
+            dismissSheet()
+            showStagingPicker()
             return
         }
         val uris = files.mapNotNull { StagingArea.uriFor(activity, it) }
         if (uris.size != files.size || uris.isEmpty()) {
             toast("部分文件已不存在，请重新选择")
+            selection.clear()
+            dismissSheet()
+            showStagingPicker()
             return
         }
         dismissSheet()
@@ -565,7 +664,12 @@ class CameraFileChooser(
     }
 
     /** 在工作线程生成临时包，取消或任一组失败都不交付零散附件。 */
-    private fun packAndDeliver(files: List<File>, archives: List<StagingGroup>) {
+    private fun packAndDeliver(
+        files: List<File>,
+        archives: List<StagingGroup>,
+        textArchives: List<StagingGroup>,
+        snapshotsByPath: Map<String, StagingFileSnapshot>,
+    ) {
         val app = activity.applicationContext
         dismissSheet()
         val packingRadius = activity.dp(14).toFloat()
@@ -577,8 +681,17 @@ class CameraFileChooser(
             else Color.rgb(64, 105, 77)
         val packingAccent = if (palette.dark) Color.rgb(146, 224, 172)
             else Color.rgb(7, 153, 86)
-        val progress = Ui.Sheet(activity, palette, "正在打包微信记录",
-            "文件中转站 · 每组 1 个 ZIP")
+        val progressTitle = when {
+            textArchives.isEmpty() -> "正在打包微信记录"
+            archives.isEmpty() -> "正在生成 TXT"
+            else -> "正在打包"
+        }
+        val progress = Ui.Sheet(activity, palette, progressTitle,
+            when {
+                textArchives.isEmpty() -> "文件中转站 · 每组 1 个 ZIP"
+                archives.isEmpty() -> "文件中转站 · 文本组打包为 1 个 TXT"
+                else -> "文件中转站 · 每组 1 个 ZIP / TXT"
+            })
         val packingCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -591,7 +704,8 @@ class CameraFileChooser(
                 activity.dp(28), activity.dp(28)
             ))
             addView(TextView(activity).apply {
-                text = resources.getString(R.string.staging_packing)
+                text = if (textArchives.isEmpty()) resources.getString(R.string.staging_packing)
+                    else if (archives.isEmpty()) "正在生成 TXT" else "正在生成 ZIP / TXT"
                 textSize = 15f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(palette.text)
@@ -602,7 +716,8 @@ class CameraFileChooser(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = activity.dp(10) })
             addView(TextView(activity).apply {
-                text = resources.getString(R.string.staging_packing_hint)
+                text = if (textArchives.isEmpty()) resources.getString(R.string.staging_packing_hint)
+                    else "合并所选纯文本为一个 TXT 文件，请稍候。\n完成前可点下方取消。"
                 textSize = 13f
                 setTextColor(packingNote)
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -628,19 +743,45 @@ class CameraFileChooser(
             val created = mutableListOf<File>()
             val result = runCatching {
                 val byFile = archives.flatMap { g -> g.files.map { it to g } }.toMap()
+                val textByFile = textArchives.flatMap { g -> g.files.map { it to g } }.toMap()
                 val packed = mutableSetOf<String>()
+                val textPacked = mutableSetOf<String>()
                 files.mapNotNull { file ->
                     val group = byFile[file]
+                    val textGroup = textByFile[file]
                     when {
-                        group == null -> {
-                            require(matchesAccept(file))
-                            StagingProvider.uriFor(app, file)
+                        group != null -> when {
+                            !packed.add(group.id) -> null
+                            else -> {
+                                val zip = ChatArchive.create(
+                                    app, group,
+                                    expectedSnapshots = group.files.map { snapshotsByPath.getValue(it.absolutePath) },
+                                ) { done }
+                                created.add(zip)
+                                StagingProvider.archiveUri(app, zip)
+                            }
                         }
-                        !packed.add(group.id) -> null
+                        textGroup != null -> when {
+                            !textPacked.add(textGroup.id) -> null
+                            else -> {
+                                val ordered = textGroup.textPackFiles()
+                                val txt = TextPackage.create(
+                                    app, ordered,
+                                    expectedSnapshots = ordered.map { snapshotsByPath.getValue(it.absolutePath) },
+                                    expectedGroupId = textGroup.id,
+                                    expectedBody = textGroup.body,
+                                ) { done }
+                                created.add(txt)
+                                StagingProvider.textPackageUri(app, txt)
+                            }
+                        }
                         else -> {
-                            val zip = ChatArchive.create(app, group) { done }
-                            created.add(zip)
-                            StagingProvider.archiveUri(app, zip)
+                            require(matchesAccept(file))
+                            val snap = snapshotsByPath[file.absolutePath]
+                            if (snap == null || !StagingFiles.matchesSnapshot(file, snap)) {
+                                throw IOException("文件已变化")
+                            }
+                            StagingProvider.uriFor(app, file)
                         }
                     }
                 }.toTypedArray()
@@ -654,10 +795,14 @@ class CameraFileChooser(
                     result.isSuccess -> finish(result.getOrThrow())
                     else -> {
                         val error = result.exceptionOrNull()
-                        toast(if (error is StagingNoSpaceException || (error != null && StagingFiles.isNoSpace(error)))
-                            "空间不足，未上传" else "打包失败或文件已变化，请重新选择")
-                        selected.clear()
-                        wholeChats.clear()
+                        toast(when {
+                            error is StagingTooLargeException -> "超过 ${Ui.formatSize(error.limit)} 上限，请分次上传"
+                            error is TextEncodingException -> "所选文本不是 UTF-8 编码，请单独上传散件"
+                            error is StagingNoSpaceException || (error != null && StagingFiles.isNoSpace(error)) -> "空间不足，未上传"
+                            else -> "打包失败或文件已变化，请重新选择"
+                        })
+                        selection.clear()
+                        dismissSheet()
                         showStagingPicker()
                     }
                 }

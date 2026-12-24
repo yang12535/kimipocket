@@ -1,0 +1,103 @@
+# 问题 5：新装默认工作目录缺失与 `workspace-trust` 信任门槛
+
+本文属于 `upstream-compat/` 临时上游兼容补丁，修复上游 KCC 在移动端/Web 端的默认工作区与目录信任门槛叠加导致的“新机不能开箱即用”。总览与统一拆除清单见 `upstream-compat/README.md`。
+
+## 现象与根因（基于内置 KCC 2.11.0 代码与真引擎实测）
+
+用户反馈：新安装的设备在某次上游版本更新后默认工作目录无法设置/失效；上游要求先“信任”一个工作项目目录才允许使用，导致之前配置的默认工作目录不能开箱即用。
+
+对 KimiPocket 内置的 `@moonshot-ai/kimi-code@2.11.0`（`dist/main.mjs`、`web-dist/assets/index-C4y9pPmb.js`）核查与隔离环境真引擎启动验证，确认是**两个上游变化叠加**：
+
+### 1. `kimi web` 不再把进程 cwd 预登记成可选工作区
+
+- KimiPocket `KimiService` 用 `pb.directory(workspaceDir())` 启动 `kimi web`，其中 `workspaceDir()` 为 `Android/data/com.kimbox/files/workspace`（外部存储不可用时回退 `filesDir/workspace`）。
+- 但在 2.11.0 的 `ProjectService`（`packages/agent-core-v2/src/app/project/projectService.ts`）里，已登记工作区来自 catalog（managed + 已落目录项的 implicit）。**在独立临时 `HOME` 中真启动 `kimi web` 实测：即使进程 `cwd` 已是 `workspace`，首次 `GET /api/v1/workspaces` 返回 `{"items": []}`（空列表）**。
+- 前端工作区 store（`web-dist` 的 `t4t` / `jEe` 合并逻辑）：
+  - `kind === "implicit"` 且 `sessionCount === 0` 的目录会被**过滤掉**；`kind === "managed"` 的工作区即使 0 会话也保留。
+  - `localStorage["kimi-active-workspace"]`（代码内 `mn.activeWorkspace`）未设置时，`activeWorkspaceId` 回退到 `firstAvailableWorkspaceId`（可见列表第一个）。列表为空时 `activeWorkspaceId === null`。
+- 此时新会话草稿页的项目 chip 直接显示为**「添加项目」**而不是默认工作目录（默认工作目录已不在选中态）；发送时 `Lh()` 分支在 `ensureChatReady` 登录/模型检查通过之后会弹 `workspace.requiredTitle` / `workspace.requiredMessage`（「请先选择工作空间」「发送消息前，需要先选择一个文件夹作为工作区。」；未登录隔离环境因先撞 `请先登录` 登录弹窗而先显示登录框）。无论登录与否，用户都不再开箱落在默认工作目录，必须手动添加文件夹——这就是“之前配置的默认工作目录失效、无法开箱即用”的直接原因。
+
+### 2. 目录信任门槛默认开启，未信任目录被全面限制
+
+- `packages/agent-core-v2/src/project/projectTrust/configSection.ts`：`WORKSPACE_TRUST_SECTION = "workspace"`，`DEFAULT_PROJECT_TRUST_CONFIG = { requireTrust: true }`，配置项为 `workspace.requireTrust`（对应 `config.toml` 的 `[workspace] requireTrust`）。
+- `projectTrustStore.ts`：`ProjectTrustEntry.isTrusted()` = `!trustGateEnabled() || envTrusted || this.trusted`；`envTrusted` 来自环境变量 `KIMI_CODE_TRUST_WORKSPACE`（`trustEnv.ts`，`parseBooleanEnv === true`），`this.trusted` 为落盘持久化信任。
+- 未信任时官方前端弹出 `workspace.trust` 弹窗（标题「信任此项目」，按钮「信任此项目」/「拒绝」），说明文案明确：**「信任前，你无法向此项目发送消息，其中的 Agent 说明与 MCP 配置等项目级配置也不会加载。」** 前端 `trustGateOpen` / `gateSubmitForTrust` 拦截发送。
+- 服务端同样按 `trust.get()` / `isTrusted()` 门控：
+  - 项目权限规则不加载（`ProjectPermissionRulesService.loadFromDisk`：`if (!this.trusted) return`）；
+  - 项目级 MCP 配置不加载，写未信任项目的 MCP 抛 `MCP_PROJECT_UNTRUSTED`（HTTP 业务码 `40946 PROJECT_UNTRUSTED`）；
+  - 项目指令层 `loadLayers(this.trust.isTrusted())` 跳过项目层。
+- 信任持久化（`trustRecord.ts` + `workdir-slug.ts` + `paths.ts`）：
+  - 存于 `IAtomicDocumentStore`（`JsonAtomicDocumentStore` 底层 `FileStorageService` 根目录为 `$KIMI_CODE_HOME`），`scope = "workspace-trust"`，文件名 `pathFor(scope, key)` = `<KIMI_CODE_HOME>/workspace-trust/<key>`（**无 `.json` 扩展名**）。
+  - `<key>` = `trustKey(root)` = `encodeWorkDirKey(canonicalProjectRoot(root))` = `wd_<slug>_<sha256(normalizedRoot) 前 12 位 hex>`。
+  - 文件内容 JSON：`{"root": "<目录路径>", "trustedAt": <epochMs>}`。权限由 `FileStorageService` 设为目录 `0700`（448）、文件 `0600`（384）。
+  - **信任记录按规范化目录 `root` 生效，不绑定某个具体 `wm_`/`wd_` id**：同一 `root` 的 implicit 与 managed 工作区共享该信任状态。
+- 真引擎实测（隔离临时 `HOME`，KCC 2.11.0，loopback 随机端口，未联网登录）：
+  - 新登记工作区 `GET /api/v1/workspaces/{id}/trust` 初始返回 `{"trusted": false}`；
+  - `POST /api/v1/workspaces` body `{"root": "<已存在目录>", "name": "默认工作目录", "idempotency_key": "kimipocket-default-workspace-v1-<sha256(normalizedRoot)前16位hex>"}` 返回 HTTP 200、`code: 0`，`data` 为 `id = "wm_<uuid>"`、`kind = "managed"`、`client_kind = "cli/web"`、`visibility = ["desktop", "cli"]`（因此 KimiPocket 手机网页 `GET /workspaces` 能看到它）；
+  - `POST /api/v1/workspaces/{id}/trust` body `{}` 返回 `data.trusted = true`，并生成 `$HOME/.kimi-code/workspace-trust/wd_workspace_<12hex>` 文件；
+  - 相同 `idempotency_key` 重复 `POST /workspaces` 返回**同一个** `id`（`ProjectService.create` 内部 `idempotencyKeys` 映射去重，且命中 key 后**直接返回旧项、不校验本次 `root` 也不报 409**；`idempotency_key` 上游 zod 校验为 `min(1).max(200)`；若不带 `idempotency_key`，每次调用都会新建一个不同 `wm_` id，不能盲调）；
+  - SIGTERM 停止后用同一 `HOME` 重启 `kimi web`：`GET /workspaces/{id}/trust` 仍为 `true`，`GET /workspaces` 仍有该工作区。
+
+## 补丁方案与边界
+
+- **运行身份与 `root` 字段名澄清（普通 App 用户即可，不需要 root）**：本补丁在 `KimiService` 内随 App 进程以 Android 普通应用 Linux UID（`u0_a<appid>`）运行，引擎子进程也是同一普通 App UID 的 `ProcessBuilder` 子进程（无 `su`、无任何 root 提权）。下文出现的 `"root"` 是上游 REST schema 的固定 JSON 字段名（`workspaceCreateSchema.root`，类型为字符串），含义是**工作区目录绝对路径**（如 `/storage/emulated/0/Android/data/com.kimbox/files/workspace`），**不是 Linux root 超级用户，也不是文件系统根目录 `/`**；补丁内部 Kotlin 代码统一命名为 `dirPath`。`startsWith('/')` 仅检查 POSIX 绝对路径格式；核心逻辑额外**硬拒绝文件系统根目录 `/` 本身**（规范化后长度 ≤1 直接抛 `IllegalArgumentException`，且发生在任何网关/HTTP 调用之前），有专门单测覆盖。信任记录权限 `0700`/`0600` 是上游 `FileStorageService` 给 App 私有 `.kimi-code/workspace-trust/` 下的信任记录目录与文件设置的「仅属主（即该 App UID）可读写」权限位，普通用户即可读写；它**不是**对 `workspace/` 目录执行的 `chmod`，外部 App 专属 `Android/data/<包名>/files/workspace` 的访问隔离由 Android 存储沙箱/FUSE 按 App UID 提供。
+
+- **挂点时机**：只在 `KimiService.startKimiLoop()` 中 `waitForServer` + `readServerToken` 成功、`token != null` 之后、`KimiState.url` / `KimiState.running` 发布之前插入一段紧凑全限定名挂点（无新增 import，不改动下方原发布块与循环尾清理代码；整拆/只拆问题 5 按 README 将该段整段替换回 `if (token != null)` + `currentToken = token` 两行后，`KimiService.kt` 与 `HEAD` 逐字节一致）：
+
+  ```kotlin
+  if (token != null) {
+      currentToken = token
+      com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(applicationContext, port, token) { !stopped && process === p && p.isAlive }
+  }
+  val engineUiReady = com.kimbox.upstreamcompat.WorkspaceTrustCore.shouldPublishEngineUi(token != null, stopped, process === p, p.isAlive)
+  if (engineUiReady) {
+      // 下方原有发布 url/running/completionMonitor 代码保持 HEAD 原样缩进不动
+  ```
+
+  对应 HEAD 的 `if (token != null) {` + `currentToken = token` + `if (engineUiReady) {` 合并判断：引擎在兼容层期间自行崩溃（`stopped=false`、`p.isAlive=false`）或用户点了重启（`stopped=true`）时，`engineUiReady=false`，**不进入发布分支、不 `break`、不提前清 `process`**，而是直接落入下方原有的 `else` → `p.waitFor()` 回收子进程 → `logPumpThread.join` → `process=null`/关 `completionMonitor`/清 `KimiState.url` 与 `running` → `if (stopped) break`（交 `run()` 的 `honorRestart()` 在旧进程完全退出后重启）或 `recordCrash`/自愈/退避后下一轮重启的统一尾部逻辑，绝不跳过清理或让两个引擎重叠运行。
+
+  - 此处已满足 `bannerPort == port` 与 `/api/v1/healthz` 指纹双验证（见 `KimiService.waitForServer`），token 只发给本进程验证过的 loopback 端口；
+  - 在后台引擎线程执行，**早于 WebView 首次 `loadUrl`**，因此网页加载时工作区已登记且已信任，不会闪出「信任此项目」弹窗，也不存在前端已缓存 `trustByWorkspaceId=false` 的竞态；
+  - **引擎中途退出防 token 外发竞态**：兼容层每次发 HTTP 请求前、退避每个 ≤100ms 小片里、返回 `true` 前都检查 `isEngineAlive`（即 lambda `!stopped && process === p && p.isAlive`），一旦引擎退出/被替换/服务停止立即中止（含响应体读取循环内的每块检查），后续不再发送任何携带 `Authorization: Bearer` 的请求；兼容层返回后由 `engineUiReady` 再查一次存活/归属/服务停止状态，不满足则**不发布已死引擎的 URL/`running=true`**，直接落入统一退出清理/重启尾部。
+- **调用顺序（全部走上游官方 REST API，不直接手写上游内部存储文件）**：
+  1. `workspace/` 目录 `mkdirs()`（`POST /workspaces` 要求目录已存在，否则报 `FS_PATH_NOT_FOUND`）；
+  2. `GET /api/v1/workspaces`：按规范化目录路径（`dirPath`，去末尾多余斜杠后作字符串比较；实际传入始终是 App 私有 `workspace/` 绝对路径）查找是否已有工作区（兼容老装机已存在的 implicit `wd_...` 项），有则**直接复用其 `id`**，不重复创建 `wm_`；
+  3. 找不到才 `POST /api/v1/workspaces`（body 里上游固定字段名 `"root"` 填该目录绝对路径，带按规范化目录路径派生的 `idempotency_key = "kimipocket-default-workspace-v1-<sha256(normalizedDirPath)前16位hex>"`（共 48 字符，符合上游 `max(200)`）、`name = "默认工作目录"`；`additional_dirs` 不传，避免触发 `WORKSPACE_DUPLICATE_DIR` 40006）。**为什么按目录路径派生 key 而不是全局固定一个 key**：上游 `create` 按 key 命中后直接返回旧工作区且不校验传入目录路径；若外部存储可用时登记了外部 `workspace`，某次外部不可用回退 `filesDir/workspace`，全局固定 key 会永远命中旧外部项并因目录路径不一致而无法信任到回退目录。按目录路径派生后两个路径各有稳定幂等键，同路径幂等、不同路径互不顶包；
+  4. `GET .../trust` 已为 `true` 则不再写；否则 `POST .../trust`（body `{}`），随后再 `GET .../trust` 复核确实为 `true`。
+  - **有界时间与异常兜底**：整体最多尝试 3 次（退避 400ms、800ms，拆成 ≤100ms 小片并逐片检查引擎存活与剩余预算）；全流程共享 **8 秒单调时钟预算**（`System.nanoTime()`，含响应体分块读取循环每块前与成功返回前的截止检查），单次 HTTP `connectTimeout = min(1500ms, 剩余预算)`、`readTimeout = min(3000ms, 剩余预算)`（最低 100ms），响应上限 2 MiB。注意该预算是**协作式检查预算**而非抢占阻塞 socket 的墙钟硬中断：若某次阻塞 `read` 恰在检查点后开始，最坏还会等完当次 `readTimeout`（已按剩余预算封顶为 ≤3000ms）才返回；公开入口（含 `getExternalFilesDir` 与路径解析）整体包在 `try/catch` 内，任何异常只记类名 `Log.w` 并返回 `false` 放行引擎启动（绝不抛进 `KimiService.run()` 的 30 秒 bootstrap 崩溃重试，也不把引擎启动无限拖住）。预算耗尽后按原生手动添加/信任降级。
+- **安全边界（刻意保留上游安全设计）**：
+  - **只信任 App 自带的 `workspace/` 这一个目录**；列表里其他用户自建或外部目录一律不动、绝不代为信任（有单测断言）。
+  - **不修改 `workspace.requireTrust`、不设置 `KIMI_CODE_TRUST_WORKSPACE`**（后者或全局关信任会让任意目录的 `AGENTS.md`/MCP 配置免确认加载，风险面大得多）。
+  - `HttpURLConnection` 固定连 `http://127.0.0.1:<port>`、`instanceFollowRedirects = false`（302 跳转不会把 `Authorization: Bearer` 带给其他地址）；token 只放在请求头、绝不放 URL，异常与日志均不输出 token 或响应原文；`workspace_id` 路径段在决策核心与 HTTP 出口双重过 `^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,199}$` 白名单（首字符必须为字母/数字/`_`/`-`，因此 `.`、`..` 与点开头的段一律拒绝）防路径注入；默认 `workspace` 目录本身是符号链接（`Files.isSymbolicLink`）时直接跳过自动信任。
+  - **触发频率与手动 `/untrust` 的关系**：本兼容层只在**每个引擎进程启动并就绪拿到 token 后执行一次**（`KimiService.startKimiLoop()` 每轮启动流程内一次），不是运行期定时轮询。因此本次引擎运行期间用户手动撤销默认工作区信任不会被后台循环立刻改回；但下次引擎启动（含崩溃自愈重启/用户重启服务）时会按“默认工作区开箱即用”的产品预期再次确认信任（其他目录一律不动）。官方修复并拆除补丁后，已写入的信任记录是合法上游数据，保留无害；如需撤销可用官方 `/untrust`。
+
+## 已实测验证（KCC 2.11.0 真引擎 + 编译后的真实 Kotlin 代码 + 手机 UA Chromium）
+
+（以下真引擎 live、重启持久化与 A/B UI 对照均已在顾问安全加固后的最终代码上重新执行通过。）
+
+### 纯 JVM 与 HTTP 层测试
+
+- 补丁自带 `WorkspaceTrustCompatTest`（14 项纯 JUnit4，不依赖 Robolectric/`org.json` 运行时）：首次登记+信任、复用已有 implicit `wd_` 工作区不重复建 `wm_`、已信任跳过写、重复启动幂等、**不触碰/不信任无关目录**、list 失败不盲建、写信任失败返回未确认供上层重试、路径规范化与非法相对路径拒绝、**文件系统根目录 `/`（含 `//`、`///`）硬拒绝且 0 次网关调用**、创建响应目录路径不一致时不信任错误 id、**按目录路径派生幂等键在外部↔内部目录路径切换时互不顶包**、**list 中 `.`/`..`/点开头/斜杠注入/空/超长 id 在任何 getTrust 前拒绝**、**create 响应 `.`/`..` 不触发 trust**、**`shouldPublishEngineUi` 真值表与真实 OS `Process` 存活/退出/进程归属替换组合**。
+- 仓库外 Robolectric HTTP 测试 `WorkspaceTrustIssue36Test`（13 项，不进补丁，走真实 `HttpURLConnection` 对本机 loopback 迷你 HTTP 服务）：原有 8 项（端到端请求序列与头断言、尾斜杠归一复用、500 与业务错误有界重试不盲建、302 不带 Bearer 跳转、`../` id 拒绝、root 不符不信任、特殊字符 token 只进 header、非法输入跳过）+ 新增 5 项（**引擎中途死亡后 1.2s 内 0 追加带 token 请求**、**`.`/`..` id 只发 GET list 零 `/trust` 请求**、**慢响应服务器在整体预算内快速中止**、**谓词抛异常与符号链接目录 fail-closed 零 HTTP 请求**、**每 60ms 滴 1KB 的慢速分块响应体在 700ms 总预算内被切断且不重试新连接**）。
+
+### 真引擎闭环与重启持久化（隔离临时 HOME，独立 loopback 随机端口）
+
+1. 全新 KCC 2.11.0 启动，`GET /api/v1/workspaces` 实测为空 `items: []`（负面对照成立）。
+2. 对真实运行中的 KCC 跑**编译后的** `WorkspaceTrustCompat`（经 `UpstreamCompat` 同一实现）→ 返回 `true`，磁盘生成默认 `workspace/` 目录，KCC `GET /workspaces` 恰好有 1 个该目录路径的工作区（`kind="managed"`、`visibility=["desktop","cli"]`），`GET .../trust` 为 `true`。
+3. 信任落盘在 `<HOME>/.kimi-code/workspace-trust/wd_workspace_<sha256(规范化目录路径)[:12]>`（无扩展名），JSON 内上游字段 `root`（即目录路径）与 `trustedAt` 正确。
+4. 以该 `workspace_id` 调官方 `POST /api/v1/sessions` 创建会话成功（`code=0`），`session.cwd` 等于该默认目录。
+5. 再跑一次兼容逻辑：`wm_` id 不变、同目录路径的工作区仍为 1 个（不重复建）。
+6. SIGTERM 停掉 KCC 后用同一 `HOME` 重启：`workspace` 仍在且 `trust` 仍为 `true`。
+
+### 真引擎 A/B UI 对照（手机 UA Chromium，同机两条全新隔离 HOME，均操作到「新建会话」）
+
+- **A 组（上游原版、不调用兼容补丁）**：
+  - 跳过首次引导点「新建会话」：项目 chip 为「添加项目」（无默认工作目录），不是「默认工作目录」。
+  - 模拟用户在目录选择器确认添加（发与前端 `addWorkspace` 完全相同的 `POST /workspaces`）后刷新进入新会话：前端自己请求的 `/trust` 响应为 `false`，页面弹出底部「信任此项目」面板（文案含「信任前，你无法向此项目发送消息…」、按钮 `A. 信任此项目` / `B. 拒绝`），输入框被遮挡无法正常输入。
+- **B 组（先对同一真实 KCC 跑编译后的 `WorkspaceTrustCompat`）**：
+  - 同样跳过引导点「新建会话」：顶部副标题和底部 chip 直接是**「默认工作目录」「本地」**，前端自己请求的 `/trust` 响应为 `true`，**不出现**「信任此项目」面板，也不出现「请先选择工作空间」弹窗。
+  - `.ProseMirror` 可正常聚焦输入，实测键入草稿成功且文本留在输入框内（页面仅余测试环境未登录账号的正常「登录」提示，与目录信任无关）。
+
+## 拆除（只拆问题 5）
+
+见 `upstream-compat/README.md`《只拆问题 5（默认工作区自动登记并信任）》。整目录拆除见同文件《整目录一次拆净》第 5 步。

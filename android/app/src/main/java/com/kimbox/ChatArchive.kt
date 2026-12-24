@@ -34,25 +34,36 @@ internal object ChatArchive {
         }
     }
 
-    fun create(context: Context, group: StagingGroup, cancelled: () -> Boolean): File {
+    fun create(
+        context: Context,
+        group: StagingGroup,
+        expectedSnapshots: List<StagingFileSnapshot>? = null,
+        cancelled: () -> Boolean,
+    ): File {
         val body = requireNotNull(group.body)
         require(group.wechat && body in group.files)
         val root = dir(context)
         root.mkdirs()
         if (!Files.isDirectory(root.toPath(), LinkOption.NOFOLLOW_LINKS)) throw IOException("无法创建打包目录")
         val staging = StagingArea.dir(context)
-        val snapshots = StagingFiles.snapshot(group.files)
+        val snapshots = expectedSnapshots ?: StagingFiles.snapshot(group.files)
+        require(snapshots.size == group.files.size) { "快照数量与文件数量不一致" }
+        val expectedByPath = snapshots.associateBy { it.file.absolutePath }
         fun checkSources() {
             if (cancelled()) throw StagingCancelledException()
-            if (snapshots.any { !StagingFiles.isManaged(staging, it.file) ||
-                    !StagingFiles.matchesSnapshot(it.file, it) }) throw IOException("文件已变化")
+            if (group.files.any { !StagingFiles.isManaged(staging, it) ||
+                    !StagingFiles.matchesSnapshot(it, expectedByPath.getValue(it.absolutePath)) }) {
+                throw IOException("文件已变化")
+            }
         }
         checkSources()
         // 用户勾选后可能发生删除、同名重导等操作，不能将新内容带入旧选择。
         val current = StagingGroups.list(context, group.files).singleOrNull()
-        if (current?.id != group.id || current.body != body) throw IOException("记录已变化")
-        if (body.length() > 2 * 1024 * 1024) throw IOException("正文过大")
+        if (current?.id != group.id || current.body != body || !current.completeBatch) throw IOException("记录已变化")
+        if (expectedByPath.getValue(body.absolutePath).size > 2 * 1024 * 1024) throw IOException("正文过大")
         val raw = body.readBytes()
+        if (raw.size.toLong() != expectedByPath.getValue(body.absolutePath).size) throw IOException("文件已变化")
+        checkSources()
         val lines = ChatTranscript.parse(raw.toString(Charsets.UTF_8))
         val index = ChatAttachmentIndex(lines, current)
         val entries = index.paths
@@ -68,10 +79,12 @@ internal object ChatArchive {
             ZipOutputStream(part.outputStream().buffered(CHUNK)).use { zip ->
                 zip.setLevel(Deflater.BEST_SPEED)
                 fun entry(path: String, write: () -> Unit) {
+                    checkSources()
                     checkSpace()
                     zip.putNextEntry(ZipEntry(path))
                     write()
                     zip.closeEntry()
+                    checkSources()
                 }
                 entry("README.md") {
                     val readme = buildString {
@@ -84,6 +97,8 @@ internal object ChatArchive {
                         appendLine("- original.txt 保留微信导出的原始正文。附件按消息首次引用编号，未匹配的文件排在末尾。")
                         appendLine("- attachments 仅含按文件名确认的路径。单个匹配时也保留旧字段 attachment。")
                         appendLine("- attachment_candidate 仅按分享顺序推测，无法确认发送人。空数组不代表原消息没有附件。")
+                        appendLine("- 发言人头后至少两个空行、且下一非空行可识别为新发言人头时，前一条空正文保留发送人与时间，text 写占位 [未导出正文] 并标 body_missing: true。孤立头行后无新发言人头（直接遇日期分隔或文件结束）时按普通文本行保留。")
+                        appendLine("- 若分享正文与附件未包含合并转发卡片的内层图文（如部分客户端的「邮件发送」），本归档无法补回。")
                         appendLine()
                         appendLine("## 附件（${entries.size}）")
                         val linked = index.confirmed.values.flatten().toSet()
@@ -108,6 +123,7 @@ internal object ChatArchive {
                             is ChatLine.Message -> {
                                 row.put("type", "message").put("sender", line.sender)
                                     .put("time", line.time).put("text", line.text)
+                                if (line.bodyMissing) row.put("body_missing", true)
                                 val paths = index.confirmed[line].orEmpty().map(entries::getValue)
                                 row.put("attachments", JSONArray(paths))
                                 paths.singleOrNull()?.let { row.put("attachment", it) }
@@ -121,16 +137,19 @@ internal object ChatArchive {
                 entry("original.txt") { zip.write(raw) }
                 val buffer = ByteArray(CHUNK)
                 for ((file, path) in entries) entry(path) {
+                    val expectedSize = expectedByPath.getValue(file.absolutePath).size
                     file.inputStream().use { input ->
                         var copied = 0L
+                        var chunkCount = 0
                         while (true) {
                             checkSpace()
+                            if (chunkCount++ % 64 == 0) checkSources()
                             val n = input.read(buffer)
                             if (n < 0) break
                             zip.write(buffer, 0, n)
                             copied += n
                         }
-                        if (copied != file.length()) throw IOException("读取不完整")
+                        if (copied != expectedSize) throw IOException("读取不完整")
                     }
                 }
             }

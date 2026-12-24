@@ -174,6 +174,7 @@ class RemoteControlActivity : Activity() {
                 installNotificationHook()
                 maybeRenameOwnDevice()
                 scheduleAuthorizationCheck(0)
+                com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)
             }
         }
         root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))

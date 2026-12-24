@@ -2,12 +2,18 @@ package com.kimbox
 
 internal sealed class ChatLine {
     class Day(val date: String) : ChatLine()
-    class Message(val sender: String, val time: String, val text: String) : ChatLine()
+    class Message(
+        val sender: String,
+        val time: String,
+        val text: String,
+        val bodyMissing: Boolean = false,
+    ) : ChatLine()
     class Plain(val text: String) : ChatLine()
 }
 
 /** 微信「邮件发送」按日期分隔，昵称和时间同一行，正文可跨段。只解析展示副本。 */
 internal object ChatTranscript {
+    const val EMPTY_BODY_PLACEHOLDER = "[未导出正文]"
     private val day = Regex("""[—–-]{2,}\s*(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})\s*[—–-]{2,}""")
     private const val TIME = """(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?"""
     private val senderFirst = Regex("""(.{1,100}?)\s+($TIME)""")
@@ -70,46 +76,73 @@ internal object ChatTranscript {
         val buffer = StringBuilder()
         var sender: String? = null
         var time = ""
+        var bodyStarted = false
+        var blankRun = 0
         var header = ""
-        fun flush() {
+        fun flush(nextIsHeader: Boolean = false) {
             val text = buffer.toString().trim('\n')
             val name = sender
             if (name != null && text.isNotBlank()) lines.add(ChatLine.Message(name, time, text))
-            else if (name != null) lines.add(ChatLine.Plain(header))
+            else if (name != null && nextIsHeader) {
+                lines.add(ChatLine.Message(name, time, EMPTY_BODY_PLACEHOLDER, bodyMissing = true))
+            } else if (name != null) lines.add(ChatLine.Plain(header))
             else if (text.isNotBlank()) lines.add(ChatLine.Plain(text))
             buffer.setLength(0)
             sender = null
+            bodyStarted = false
+            blankRun = 0
+            header = ""
         }
         var boundary = true
         for (line in raw.lineSequence()) {
             val trimmed = line.trim()
             val date = day.matchEntire(trimmed)
+            if (date != null) {
+                flush()
+                lines.add(ChatLine.Day(date.groupValues[1]))
+                boundary = true
+                continue
+            }
+            if (trimmed.isEmpty()) {
+                blankRun++
+                // 空行原样保留（含只带空格的分隔行），flush 的 trim('\n') 负责去掉首尾换行。
+                buffer.append(line).append('\n')
+                boundary = true
+                continue
+            }
             // 昵称下面第一段本身可能是“明天 10:00”，不能误认成下一位发言人。
-            val canStart = boundary && trimmed.length <= 120 && (sender == null || buffer.isNotBlank())
+            // 微信消息头与正文之间固定隔一个空行；正文未导出时，空正文与分隔空行叠在一起，
+            // 下一个发言人头前至少隔两个空行（实测空卡为 3 个），据此切开空消息，不吞下一头或附件。
+            val canStart = boundary && trimmed.length <= 120 &&
+                (sender == null || bodyStarted || blankRun >= 2)
             val head = if (canStart) senderFirst.matchEntire(trimmed) else null
             val reversed = if (head == null && canStart) {
                 timeFirst.matchEntire(trimmed)
             } else null
             when {
-                date != null -> {
-                    flush()
-                    lines.add(ChatLine.Day(date.groupValues[1]))
-                }
                 head != null -> {
-                    flush()
-                    header = line
+                    flush(nextIsHeader = true)
                     sender = head.groupValues[1]
                     time = head.groupValues[2]
+                    bodyStarted = false
+                    blankRun = 0
+                    header = line
                 }
                 reversed != null -> {
-                    flush()
-                    header = line
+                    flush(nextIsHeader = true)
                     sender = reversed.groupValues[2]
                     time = reversed.groupValues[1]
+                    bodyStarted = false
+                    blankRun = 0
+                    header = line
                 }
-                else -> buffer.append(line).append('\n')
+                else -> {
+                    buffer.append(line).append('\n')
+                    if (sender != null) bodyStarted = true
+                }
             }
-            boundary = trimmed.isEmpty() || date != null
+            boundary = false
+            blankRun = 0
         }
         flush()
         return lines

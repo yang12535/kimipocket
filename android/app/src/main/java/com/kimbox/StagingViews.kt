@@ -274,7 +274,8 @@ internal object StagingViews {
                     require(StagingFiles.isManaged(StagingArea.dir(a), body))
                     // 正文来自系统 Intent。限制预览读取量，防止外部替换为超大文件。
                     require(body.length() <= 2 * 1024 * 1024)
-                    ChatTranscript.parse(body.readText())
+                    val rawText = body.readText(Charsets.UTF_8)
+                    if (group.wechat) ChatTranscript.parse(rawText) else listOf(ChatLine.Plain(rawText))
                 }.getOrNull()
                 val pictures = if (group.wechat) runCatching {
                     ChatPictures.inspect(a, group, lines.orEmpty())
@@ -466,7 +467,7 @@ internal object StagingViews {
                                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                                 ).apply { topMargin = a.dp(10) })
                             } else {
-                                addView(label(line.text, 15f, p.text).apply {
+                                addView(label(line.text, 15f, if (line.bodyMissing) p.sub else p.text).apply {
                                     setTextIsSelectable(true)
                                     setPadding(0, a.dp(6), 0, 0)
                                     setLineSpacing(a.dp(4).toFloat(), 1.1f)

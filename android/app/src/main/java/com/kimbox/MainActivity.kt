@@ -31,6 +31,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import com.kimbox.Ui.dp
+import com.kimbox.upstreamcompat.UpstreamCompat
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -163,6 +164,9 @@ class MainActivity : Activity() {
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
+                if (UpstreamCompat.shouldOverrideUrlLoading(this@MainActivity, view, u.toString(), request.isForMainFrame, palette.dark)) {
+                    return true
+                }
                 // 只有「当前引擎端口」的 loopback 地址留在站内；
                 // 其他 loopback 端口（如同机恶意 App 开的仿冒页面）与外部链接一律交系统浏览器
                 val enginePort = KimiState.port
@@ -183,6 +187,12 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 injectThemeHook()
+                UpstreamCompat.onPageFinished(view, url)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)
             }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -371,7 +381,8 @@ class MainActivity : Activity() {
             Ui.row(this, p, "◇", "供应商与模型",
                 if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
                 else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
-                inCard = true) { sheet.dismiss(); providerSheets.showList() })
+                inCard = true) { sheet.dismiss(); providerSheets.showList() },
+            UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })
 
         sheet.group("工具",
             Ui.row(this, p, ">_", "本机终端", "登录 Kimi、运行手动命令", inCard = true, dim = !KimiState.running) {
@@ -1105,15 +1116,18 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (!::web.isInitialized) { moveTaskToBack(true); return }
-        // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；
-        // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了
-        web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->
-            val desc = r?.trim('"').orEmpty()
-            if (desc.isNotEmpty() && r != "null") {
-                android.util.Log.i("kimbox", "back: closed web overlay $desc")
-                return@evaluateJavascript
+        UpstreamCompat.handleBackPressed(web) { settingsConsumed ->
+            if (settingsConsumed || isFinishing || isDestroyed) return@handleBackPressed
+            // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；
+            // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了
+            web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->
+                val desc = r?.trim('"').orEmpty()
+                if (desc.isNotEmpty() && r != "null") {
+                    android.util.Log.i("kimbox", "back: closed web overlay $desc")
+                    return@evaluateJavascript
+                }
+                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
             }
-            if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
         }
     }
 
