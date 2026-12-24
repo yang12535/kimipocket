@@ -223,6 +223,14 @@ cd android
 
 </details>
 
+## 许可证
+
+本仓库的自有原创代码（不含第三方组件及其许可文本本身）采用 [MIT License](LICENSE)（Copyright (c) 2026 yang12535）。第三方组件均保持各自原始许可，详细归属、逐字许可原文与对应源码/书面要约说明见 [`THIRD_PARTY-NOTICES.txt`](THIRD_PARTY-NOTICES.txt)：
+
+- 内置 Kimi Code（KCC）为 Moonshot AI 的 MIT 许可；其打包 JS 产物内嵌的第三方库与 `web-dist` 打包字体遵循各自的 MIT、BSD-3-Clause、Apache-2.0、MPL-2.0、OFL-1.1 等许可。
+- Android/JVM 依赖（Apache Commons、OkHttp/Okio、Kotlin 等）采用 Apache-2.0（OkHttp 内置 Public Suffix List 数据采用 MPL-2.0）；终端 `xterm.js` 与 `addon-fit` 采用 MIT。
+- 内置 Termux 运行时的 81 个 dpkg 软件包保持各自 GPL/LGPL/MIT/BSD/Apache 等原始许可；`THIRD_PARTY-NOTICES.txt` 完整附上全部 81 包的许可原文、锁定 commit 的 Termux 配方与源码 URL 及 GPL/LGPL 对应源码书面要约。运行时 `usr/share/LICENSES/` 与各 npm 子包目录内自带的许可文件亦原样保留。再分发 APK 或 `runtime.pkg` 时请连同 `LICENSE`、`THIRD_PARTY-NOTICES.txt` 与上述运行时内许可文件一起保留。
+
 ---
 
 <p align="center">
