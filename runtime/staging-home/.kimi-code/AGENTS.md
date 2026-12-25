@@ -96,9 +96,9 @@
        ```bash
        mkdir -p "$HOME/tmp/pkg-dl" && cd "$HOME/tmp/pkg-dl"
        apt-get download <主包> <依赖包...>
-       ls "$PWD"/*.deb | "$PREFIX/libexec/kimbox-deb-rewrite"
+       printf '%s\n' "$PWD"/*.deb | "$PREFIX/libexec/kimbox-deb-rewrite" 2>&1
        ```
-       `kimbox-deb-rewrite` 会把 deb 内文件内容、软链目标和路径里的 `com.termux` 等长改写为 `com.kimbox` 并按原格式重打包（原地改写这些 `.deb`）。必须确认退出码为 `0` 且输出含 `失败 0 个`；失败就停手排查，绝不解压未改写的 deb。
+       `kimbox-deb-rewrite` 会把 deb 内文件内容、软链目标和路径里的 `com.termux` 等长改写为 `com.kimbox` 并按原格式重打包（原地改写这些 `.deb`）。**它只从 stdin 读取 deb 路径列表（每行一个），不读命令行参数**——直接 `kimbox-deb-rewrite xxx.deb` 传参会因 stdin 为空而打印「没有待安装的 deb，跳过」并返回 0（静默没改写），所以必须用上面的管道写法。必须确认**退出码为 `0`**，且每个下载的 `.deb` 在输出里都有对应的 `完成 <文件名>` 或 `不含 com.termux 前缀，原样放行 <文件名>`、且**不含 `已中止`**（含 `com.termux` 前缀的包还会打印 `失败 0 个`；不含该前缀的包直接原样放行，不打印这行）。不满足判据就停手排查，绝不解压未改写的 deb。
     3. 对每个改写后的 deb 执行 `dpkg-deb -x <deb文件> "$HOME/tmp/pkg-dl/x_<包名>"`，然后把解出的 `x_<包名>/data/data/com.kimbox/files/usr/` 目录里的内容合并拷进 `$HOME/usr/`：
        `mkdir -p "$HOME/usr" && cp -a "$HOME/tmp/pkg-dl/x_<包名>/data/data/com.kimbox/files/usr/." "$HOME/usr/"`
        （保留权限与软链；**不要**拷 `DEBIAN/` 控制目录，不要写 `$HOME/usr` 以外的目录。）

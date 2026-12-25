@@ -50,8 +50,10 @@ object RuntimeInstaller {
             "d2c9c91025a6e2d161acb9626b7e5f22fff2106f6ff1566cbedf9ae6cf1b60a1",
             // v0.4.0-dev 后续（国产 ROM 通知限制与手动排查）
             "d31583448ddf5ddd0a5d97fa877979defec171d2c237f85868f83a9c522b80e2",
-            // v0.5.5-spdev.6（SEED_VERSION=9，新增安装环境持久保留约定）
+            // v0.5.5-spdev.6 内部验证构建（发布前订正 deb 钩子 stdin 契约说明，保留哈希兼容中间态）
             "019beb702e0f5d777c1a2d52bdd62340a6c1cd8ace478d23ce32f119fc206014",
+            // v0.5.5-spdev.6（SEED_VERSION=9，正式版：订正 deb 钩子必须走 stdin 列表说明）
+            "e1334e6c85bd973e8c9e9f34ae88aaf34dadc760c724513a0169d3444fe5a770",
         ),
         ".kimi-code/work-env.sh" to setOf(
             // v0.5.5-spdev.6（首发：配合 $HOME/path.json 的持久环境加载脚本）

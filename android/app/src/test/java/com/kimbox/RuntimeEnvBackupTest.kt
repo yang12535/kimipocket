@@ -184,6 +184,7 @@ class RuntimeEnvBackupTest {
             assertTrue(prompt.contains("config.toml") && prompt.contains("server.token"))
             assertTrue(prompt.contains("一次性向我确认"))
             assertTrue(prompt.contains("kimbox-deb-rewrite"))
+            assertTrue("deb rewrite hook must be invoked via stdin pipe", prompt.contains("printf '%s\\n'") && prompt.contains("| \"\$PREFIX/libexec/kimbox-deb-rewrite\"") && prompt.contains("只从 stdin 读路径列表"))
             assertTrue(prompt.contains("path.json"))
             assertFalse(prompt.contains("@DOLLAR@") || prompt.contains("@ARCHIVE@") || prompt.contains("@REASON@"))
             for (tok in listOf("@FROMV@", "@TOV@", "@CREATED@", "@MANIFEST@", "@COUNT@", "@EXTRA@", "@CHANGED@")) assertFalse("unreplaced token $tok", prompt.contains(tok))
