@@ -37,7 +37,9 @@ class UpdateCachePolicyIssue36Test {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         try {
             val activity = controller.get()
-            assertEquals("0.5.5-spdev.4", activity.packageManager.getPackageInfo(activity.packageName, 0).versionName)
+            val currentVersion = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+            assertTrue("current package versionName must be SemVer, got $currentVersion", SemVersion.parse(currentVersion) != null)
+            assertTrue(UpdatePolicy.isNewerVersion("0.5.5-spdev.99", currentVersion))
             val prefs = activity.getPreferences(android.content.Context.MODE_PRIVATE)
             val edit = prefs.edit().clear().putString("latestVersion", latestVersion)
             if (latestPrerelease != null) edit.putBoolean("latestPrerelease", latestPrerelease)
@@ -61,7 +63,7 @@ class UpdateCachePolicyIssue36Test {
 
     @Test
     fun cachedGithubPrereleaseIsNotOfferedAfterRestore() {
-        // Robolectric 当前包 versionName 为 0.5.5-spdev.4：0.6.0 标签虽高于当前，但 GitHub 标记 prerelease=true 不可作为正式版恢复提示
+        // 当前包为低于 0.5.5-spdev.99 的 spdev 预发布版本：0.6.0 标签虽高于当前，但 GitHub 标记 prerelease=true 不可作为正式版恢复提示
         assertFalse(loadCachedUpdateAvailable("0.6.0", latestPrerelease = true).first)
         // 同通道预发布标签正常识别升级；未标记 GitHub prerelease 的正式版晋升也允许
         assertTrue(loadCachedUpdateAvailable("0.5.5-spdev.99", latestPrerelease = true).first)
