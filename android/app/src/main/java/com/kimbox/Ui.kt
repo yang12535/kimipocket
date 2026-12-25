@@ -548,9 +548,9 @@ object Ui {
             dotView.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(p.danger) }
         }
 
-        fun setDot(on: Boolean) {
+        fun setDot(on: Boolean, hint: String = "有新版本") {
             dotView.visibility = if (on) View.VISIBLE else View.GONE
-            view.contentDescription = if (on) "设置，有新版本" else "设置"
+            view.contentDescription = if (on) "设置，$hint" else "设置"
         }
 
         private fun restorePosition() {

@@ -373,6 +373,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        refreshDot()
         ensureEngineRunningOnForeground()
     }
 
@@ -534,6 +535,24 @@ class MainActivity : Activity() {
                 trailingView = if (updateAvailable) Ui.pill(this, p, "NEW", p.danger, showDot = false) else null) {
                 sheet.dismiss(); showUpdateDialog()
             })
+        run {
+            val backupState = RuntimeEnvBackup.readLatest(this)
+            val sub = when {
+                backupState == null -> "自装 apt 包与配置的持久目录、差量备份与迁移提示"
+                backupState.unviewed -> "有新备份待查看 · 自装包：${backupState.extraPackagesSummary}"
+                else -> "最近备份 ${backupState.createdAt.take(10)} · 自装包 ${backupState.extraPackageCount} 个"
+            }
+            sheet.group(null,
+                Ui.row(this, p, "▣", "环境迁移与备份", sub, inCard = true, dot = backupState?.unviewed == true,
+                    trailingView = if (backupState?.unviewed == true) Ui.pill(this, p, "待处理", p.danger, showDot = false) else null) {
+                    RuntimeEnvBackup.markLatestViewed(this)
+                    refreshDot()
+                    sheet.dismiss()
+                    showEnvMigrationDialog()
+                },
+                topMarginDp = 10,
+            )
+        }
 
         sheet.group(null,
             Ui.row(this, p, "⌘", "调试", "页面、登录状态与终端", inCard = true) {
@@ -542,6 +561,141 @@ class MainActivity : Activity() {
 
         sheet.add(Ui.footnote(this, p, "提示：长按悬浮钮可快速切换亮 / 暗"), topMarginDp = 16)
         sheet.show()
+    }
+
+    // ── 环境迁移与备份（运行时重解压差量备份 + 复制 Agent 迁移提示词）─────────────────
+
+    private fun copyEnvTextToClipboard(label: String, text: String) {
+        try {
+            val cm = getSystemService(android.content.ClipboardManager::class.java)
+            cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+            Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "复制失败：${t.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showEnvMigrationDialog() {
+        refreshDot()
+        val p = palette
+        val latest = RuntimeEnvBackup.readLatest(this)
+        val backups = RuntimeEnvBackup.listBackups(this)
+        val sheet = Ui.Sheet(this, p, "环境迁移与备份",
+            if (latest == null) "运行时重解压前自动保护自装包与配置"
+            else "最近备份 ${latest.createdAt} · ${Ui.formatSize(latest.archiveBytes)}")
+        sheet.maxBodyHeight(0.78f)
+
+        val intro = if (latest == null) {
+            "默认工作目录 \$HOME（/data/data/com.kimbox/files/home）下的内容在运行时升级时不会被清空。\n\n" +
+                "• 持久安装约定：让 Agent 把自装工具装进 `\$HOME/usr` 并把 bin/lib 目录写入 `\$HOME/path.json`（详见全局 AGENTS.md「安装环境」）。\n" +
+                "• 老版本覆盖升级保护：以后当运行时版本（RUNTIME_VERSION）升级或变砖自愈需要重解压 `usr/` 时，App 会在替换前自动把非预装的自装 apt 包清单和 `etc/`、`local/` 配置打包到这里，并亮小红点提醒你迁移。\n\n" +
+                "当前还没有差量备份记录（例如从旧版覆盖升级、本次运行时版本号未变化时不会重解压 usr/）。"
+        } else {
+            val reasonText = if (latest.reason == "self_heal") "运行时损坏自愈重解压" else "运行时版本升级"
+            "最近一次原因：$reasonText\n" +
+                "触发前非预装自装包：${latest.extraPackagesSummary}\n" +
+                "归档路径：${latest.archiveFile.absolutePath}\n\n" +
+                "说明：本备份是「包清单 + etc/local 配置」的差量包，不含几百 MB 旧二进制，不会自动回灌污染新引擎，也不会后台静默 apt install。把下方提示词发给 Agent，它会先和你确认后安全迁移。"
+        }
+        sheet.add(TextView(this).apply {
+            text = intro
+            textSize = 13f
+            setTextColor(p.text)
+            setLineSpacing(0f, 1.12f)
+        })
+
+        if (latest != null) {
+            sheet.group("让 Agent 帮你迁移（推荐）",
+                Ui.row(this, p, "⧉", "复制迁移提示词", "粘贴给口袋Kimi 里的 Agent 执行", inCard = true,
+                    trailingView = Ui.pill(this, p, "复制", p.ok, showDot = false)) {
+                    if (latest.prompt.isBlank()) {
+                        Toast.makeText(this, "提示词为空，请查看备份目录里的 .prompt.txt", Toast.LENGTH_LONG).show()
+                    } else {
+                        copyEnvTextToClipboard("环境迁移提示词", latest.prompt)
+                    }
+                },
+                Ui.row(this, p, "▤", "查看提示词全文", "确认内容后再决定发给谁", inCard = true) {
+                    sheet.dismiss()
+                    showEnvPromptPreview(latest.prompt, latest.archiveFile)
+                },
+            )
+        }
+
+        sheet.group("关于持久环境目录",
+            Ui.row(this, p, "❯", "复制环境约定说明", "把 \$HOME/usr 与 path.json 规则复制给 Agent", inCard = true) {
+                copyEnvTextToClipboard(
+                    "持久环境约定",
+                    "以后需要长期保留的命令行工具不要直接 apt install 进 \$PREFIX（运行时升级/自愈重解压会清空），请按全局 AGENTS.md 的「安装环境（持久保留约定）」安装到私有 \$HOME/usr/，并把 bin 和 lib 目录合并写入 \$HOME/path.json（JSON 格式 {\"version\":1,\"PATH\":[...],\"LD_LIBRARY_PATH\":[...]}，用运行时自带 node 解析），私有 .so 库在 \$HOME/usr/bin 配 wrapper export LD_LIBRARY_PATH。全程使用 App 普通 UID（非 root），不要装进外部公共存储目录。",
+                )
+            })
+
+        if (backups.isNotEmpty()) {
+            val rows = backups.take(10).map { f ->
+                val sz = Ui.formatSize(f.length())
+                val sub = "大小 $sz · 点按管理或删除"
+                Ui.row(this, p, "▧", f.name.removeSuffix(".tar.gz"), sub, inCard = true,
+                    trailing = "管理 ›") {
+                    sheet.dismiss()
+                    confirmDeleteEnvBackup(f)
+                }
+            }.toTypedArray()
+            sheet.group("已保留的备份归档（最多保留最近 3 份，确认迁移完成后再删）", *rows)
+        }
+
+        sheet.addFooter(Ui.button(this, p, "返回设置", primary = false) {
+            sheet.dismiss()
+            showSettingsDialog()
+        }.apply { minimumHeight = dp(48) })
+        sheet.dialog.setOnCancelListener {
+            if (!isFinishing && !isDestroyed) showSettingsDialog()
+        }
+        sheet.show()
+    }
+
+    private fun showEnvPromptPreview(prompt: String, backArchive: File?) {
+        val p = palette
+        val sheet = Ui.Sheet(this, p, "迁移提示词", "发给 Agent 前可核对完整内容")
+        sheet.maxBodyHeight(0.68f)
+        sheet.add(TextView(this).apply {
+            text = prompt
+            textSize = 12.5f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(p.text)
+            setTextIsSelectable(true)
+        })
+        sheet.addFooter(Ui.buttonRow(this,
+            Ui.button(this, p, "返回", primary = false) {
+                sheet.dismiss()
+                showEnvMigrationDialog()
+            },
+            Ui.button(this, p, "复制提示词", primary = true) {
+                copyEnvTextToClipboard("环境迁移提示词", prompt)
+            },
+        ))
+        sheet.dialog.setOnCancelListener {
+            if (!isFinishing && !isDestroyed) showEnvMigrationDialog()
+        }
+        sheet.show()
+    }
+
+    private fun confirmDeleteEnvBackup(file: File) {
+        if (!file.isFile) {
+            Toast.makeText(this, "备份文件已不存在", Toast.LENGTH_SHORT).show()
+            showEnvMigrationDialog()
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("删除这份环境备份？")
+            .setMessage("将删除：\n${file.absolutePath}\n及其附属 manifest 与提示词文件。\n\n请确认自装包和配置已经恢复并验证可用。此操作不可撤销。")
+            .setNegativeButton("取消") { _, _ -> showEnvMigrationDialog() }
+            .setPositiveButton("删除备份") { _, _ ->
+                val ok = RuntimeEnvBackup.deleteBackupFiles(this, file)
+                refreshDot()
+                Toast.makeText(this, if (ok) "已删除备份" else "删除失败，文件可能已被移除", Toast.LENGTH_SHORT).show()
+                showEnvMigrationDialog()
+            }
+            .setOnCancelListener { showEnvMigrationDialog() }
+            .show()
     }
 
     private fun showDebugSettingsDialog() {
@@ -880,6 +1034,7 @@ class MainActivity : Activity() {
     private var latestRelease: ReleaseInfo? = null
     private var updateAvailable = false
     private var updateUnseen = false
+    private var envBackupUnseen = false
     private var checkingUpdate = false
 
     // 不用 BuildConfig（会多出 Java 编译任务踩 AGP 的 JDK 坑），PackageManager 直取
@@ -887,11 +1042,18 @@ class MainActivity : Activity() {
     private val appVersion: String
         get() = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
 
-    /** 有新版且用户还没点开看过：已看过的版本不再亮红点，直到出现更新的 release */
+    /** 有新版且用户还没点开看过：已看过的版本不再亮红点，直到出现更新的 release；
+     *  或运行时重解压后生成了未查看的环境迁移备份时也亮红点（读屏文案区分两种原因）。 */
     private fun refreshDot() {
         updateUnseen = updateAvailable &&
             latestRelease?.version != getPreferences(MODE_PRIVATE).getString("seenVersion", null)
-        floating.setDot(updateUnseen)
+        envBackupUnseen = RuntimeEnvBackup.hasUnviewedBackup(this)
+        val hint = when {
+            updateUnseen && envBackupUnseen -> "有新版本与环境迁移备份"
+            envBackupUnseen -> "有环境迁移备份可恢复"
+            else -> "有新版本"
+        }
+        floating.setDot(updateUnseen || envBackupUnseen, hint)
     }
 
     private fun markUpdateSeen() {
