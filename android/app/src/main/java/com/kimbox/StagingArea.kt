@@ -15,7 +15,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 
 /** 一次导入的结果：成功（含最终文件）、失败（带用户可读原因）或用户取消。 */
 internal sealed class StagingImportResult {
@@ -141,7 +140,7 @@ internal object StagingArea {
                     if (isCancelled()) throw StagingCancelledException()
                     displayName = withMimeExtension(context, uri, metadata.name ?: fallbackName(context, uri, isCancelled, timeouts), isCancelled, timeouts)
                     size = metadata.size
-                    input = openAttachment(context, uri, displayName, isCancelled, timeouts)
+                    input = openAttachment(context, uri, isCancelled, timeouts)
                         ?: return StagingImportResult.Failure(displayName, "无法读取来源文件")
                 }
             }
@@ -153,8 +152,8 @@ internal object StagingArea {
             } else {
                 input
             }
-            onSourceOpened(managedInput)
             try {
+                onSourceOpened(managedInput)
                 val file = if (item is SharedItem.Body) {
                     StagingFiles.copyAtomically(
                         input = managedInput,
@@ -185,10 +184,11 @@ internal object StagingArea {
                 }
                 StagingImportResult.Success(file, displayName)
             } finally {
-                // managedInput 对附件是非阻塞包装：close 只触发异步关闭，不会卡住落位或失败返回。
+                // 最终所有者统一收口：受管包装流走内部必达关闭（不依赖外部重试、不阻塞调用线程），普通流直接 close。
                 try {
-                    managedInput.close()
-                } catch (_: Exception) {
+                    val managed = managedInput as? StagingRunnerManagedStream
+                    if (managed != null) managed.closeByFinalOwner() else managedInput.close()
+                } catch (_: Throwable) {
                     // 忽略
                 }
             }
@@ -251,7 +251,8 @@ internal object StagingArea {
                 isCancelled = isCancelled,
                 onAbort = {
                     itemAborted.set(true)
-                    try { input.close() } catch (_: Exception) { }
+                    val managed = input as? StagingRunnerManagedStream
+                    if (managed != null) managed.closeByFinalOwner() else try { input.close() } catch (_: Throwable) { }
                 },
             ) { tick ->
                 val copiedFile = StagingFiles.copyAtomically(
@@ -280,35 +281,17 @@ internal object StagingArea {
     private fun openAttachment(
         context: Context,
         uri: Uri,
-        displayName: String,
         isCancelled: () -> Boolean,
         timeouts: StagingTimeouts,
     ): InputStream? {
-        val openLock = Any()
-        val openAborted = AtomicBoolean(false)
-        val holder = AtomicReference<InputStream?>(null)
-        return ioRunner.call(
+        // 关闭名额在打开 Provider 流之前按超时/取消受控预留；打开后的 closeAsync/包装 close 只做非阻塞入队。
+        return ioRunner.openWithReservedClose(
             timeoutMs = timeouts.openMs,
+            slotWaitMs = timeouts.openMs,
             pollMs = timeouts.pollMs,
             isCancelled = isCancelled,
-            onAbort = {
-                synchronized(openLock) {
-                    openAborted.set(true)
-                    val pending = holder.getAndSet(null)
-                    if (pending != null) ioRunner.closeAsync(pending)
-                }
-            },
-        ) { _ ->
-            val opened = context.contentResolver.openInputStream(uri)
-                ?: throw FileNotFoundException("无法读取来源文件")
-            synchronized(openLock) {
-                if (openAborted.get() || isCancelled()) {
-                    ioRunner.closeAsync(opened)
-                    throw FileNotFoundException("来源打开已取消或超时")
-                }
-                holder.set(opened)
-            }
-            opened
+        ) {
+            context.contentResolver.openInputStream(uri)
         }
     }
 

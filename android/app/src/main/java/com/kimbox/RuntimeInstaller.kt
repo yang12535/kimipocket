@@ -68,50 +68,133 @@ object RuntimeInstaller {
     // 解压后约 350MB（usr/ ~233MB + 缓存增长余量），低于这个值宁可报错也别解一半
     private const val MIN_FREE_BYTES = 700L * 1024 * 1024
 
-    /** 运行时关键文件：marker 正确但这些文件损坏时，视为运行时损坏需重解压。
+    /** 运行时关键文件（相对 usr 根目录）：marker 正确但这些文件损坏时，视为运行时损坏需重解压。
      *  second = 是否要求可执行。libtermux-exec.so 作为 LD_PRELOAD 共享库只需存在且可读，
      *  打包不保证 +x 位，要求可执行会把完好运行时误判成损坏（误触发重解压）。 */
     private val RUNTIME_CRITICAL_FILES = listOf(
-        "usr/bin/node" to true,
-        "usr/lib/libtermux-exec.so" to false,
+        "bin/node" to true,
+        "lib/libtermux-exec.so" to false,
     )
+
+    /** 正常同版本预检与恢复完整性共用的关键文件检查：返回首个不合格项（相对 usr 路径 → 是否需可执行），null 表示完好。 */
+    private fun missingRuntimeCriticalFile(usrDir: File): Pair<String, Boolean>? {
+        // usr 本体为符号链接（如指向 home）时一律判坏，绝不以链接目标作为基线目录早退
+        if (java.nio.file.Files.isSymbolicLink(usrDir.toPath())) return "usr" to true
+        val baseCanonical = try { usrDir.canonicalPath } catch (_: Exception) { return "usr" to true }
+        return RUNTIME_CRITICAL_FILES.firstOrNull { (relPath, needExec) ->
+            val f = File(usrDir, relPath)
+            // 符号链接目标必须落在该 usr 树内部，绝不穿透到 home 或其它任意路径
+            val outsideTree = try {
+                !f.canonicalPath.startsWith(baseCanonical + File.separator)
+            } catch (_: Exception) { true }
+            outsideTree || !f.isFile || !f.canRead() || (needExec && !f.canExecute())
+        }
+    }
+
+    /** 可回滚旧树的完整性底线：真实目录（非符号链接）+ 合法正整数版本 marker；
+     *  当前及未来版本（marker >= RUNTIME_VERSION）必须与正常预检共用同一关键文件契约；
+     *  仅明确旧版本（marker < RUNTIME_VERSION，如升级前的 v9 树）保留 marker 判据以兼容跨版本回滚。 */
+    private fun isCompleteRuntimeTree(dir: File): Boolean {
+        if (java.nio.file.Files.isSymbolicLink(dir.toPath()) || !dir.isDirectory) return false
+        val marker = File(dir, ".rt_version")
+        if (!marker.isFile) return false
+        val v = try { marker.readText().trim().toIntOrNull() } catch (_: Exception) { null } ?: return false
+        if (v <= 0) return false
+        if (v < RUNTIME_VERSION) return true
+        return missingRuntimeCriticalFile(dir) == null
+    }
+
+    private fun pathExistsNoFollow(f: File): Boolean =
+        java.nio.file.Files.exists(f.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+
+    private fun cacheEntriesWithPrefix(cacheDir: File, prefix: String): List<File> =
+        cacheDir.listFiles()?.filter { it.name.startsWith(prefix) } ?: emptyList()
+
+    private fun backupSortKey(name: String): Long =
+        name.removePrefix("usr.backup-").toLongOrNull() ?: Long.MIN_VALUE
+
+    private fun uniqueCacheTarget(cacheDir: File, prefix: String): File {
+        cacheDir.mkdirs()
+        var candidate: File
+        do {
+            candidate = File(cacheDir, "$prefix${System.nanoTime()}")
+        } while (pathExistsNoFollow(candidate))
+        return candidate
+    }
 
     @Synchronized
     fun ensureInstalled(ctx: Context) {
-        ensureInstalled(ctx, StatFs(ctx.filesDir.absolutePath).availableBytes, null)
+        ensureInstalled(ctx, StatFs(ctx.filesDir.absolutePath).availableBytes, null, false)
     }
 
     /**
      * 部署运行环境；[availableBytes] 供单测注入磁盘剩余空间，[runtimePkgOpener] 供单测注入故障包流。
-     * 顺序硬约束：先查剩余空间、再校验 runtime.pkg 哈希，最后才退役旧 usr/（防低空间/坏包先毁旧环境）。
+     * [forceReinstall] 只跳过同版本提前返回（用于运行时损坏自愈），空间/哈希预检照常执行。
+     * 顺序硬约束：先查剩余空间、再校验 runtime.pkg 哈希（任何旧树变更之前完成），
+     * 然后把旧 usr/ 原子改名到备份目录而非删除；新树解压/marker 写入失败时删除半成品并回滚旧树，
+     * 只有新树完整就绪后才清理备份（防低空间/坏包/解压失败先毁旧环境）。
      */
     @Synchronized
     internal fun ensureInstalled(
         ctx: Context,
         availableBytes: Long,
         runtimePkgOpener: (() -> java.io.InputStream)?,
+        forceReinstall: Boolean = false,
+        extractNewRuntime: (() -> Unit)? = null,
+        beforeRestoreRenameForTest: (() -> Unit)? = null,
     ) {
         val usr = File(ctx.filesDir, "usr")
         val marker = File(usr, ".rt_version")
+        // 先收敛中断现场，再按恢复后的实际版本判断是否需要重装。
+        // 进程可能在「usr -> cacheDir/usr.backup-* 改名后、try 回滚前」或解压中途被杀。
+        // 在低空间/资产预检前先收敛中断现场：usr 缺失或不完整且存在完整孤儿备份时，
+        // 先把不完整 usr 隔离（不删除），再把完整备份原子改回 usr；没有完整备份时不动当前路径，保留真实现场。
+        if (!isCompleteRuntimeTree(usr)) {
+            val completeBackups = cacheEntriesWithPrefix(ctx.cacheDir, "usr.backup-")
+                .filter { isCompleteRuntimeTree(it) }
+                .sortedByDescending { backupSortKey(it.name) }
+            if (completeBackups.isNotEmpty()) {
+                var isolatedOriginal: File? = null
+                if (pathExistsNoFollow(usr)) {
+                    val q = uniqueCacheTarget(ctx.cacheDir, "usr.partial-")
+                    if (!usr.renameTo(q) || pathExistsNoFollow(usr)) {
+                        val backupPaths = completeBackups.filter { pathExistsNoFollow(it) }
+                            .map { it.absolutePath }.joinToString("、")
+                        throw IOException(
+                            "检测到中断的运行环境安装，但不完整环境隔离失败，现场未改动：" +
+                                "半成品保留在原路径 ${usr.absolutePath}，完整备份保留在 $backupPaths，请勿删除",
+                        )
+                    }
+                    isolatedOriginal = q
+                }
+                var recoveredFrom: File? = null
+                for (candidate in completeBackups) {
+                    if (candidate.renameTo(usr) && pathExistsNoFollow(usr) && isCompleteRuntimeTree(usr)) {
+                        recoveredFrom = candidate
+                        break
+                    }
+                }
+                if (recoveredFrom == null) {
+                    val remainingBackups = completeBackups.filter { pathExistsNoFollow(it) }
+                    val backupText = remainingBackups.map { it.absolutePath }.joinToString("、").ifEmpty { "无现存完整备份" }
+                    val partialText = when {
+                        isolatedOriginal != null && pathExistsNoFollow(isolatedOriginal) ->
+                            "，原半成品隔离路径 ${isolatedOriginal.absolutePath}"
+                        pathExistsNoFollow(usr) -> "，原半成品路径 ${usr.absolutePath}"
+                        else -> ""
+                    }
+                    throw IOException("检测到中断的运行环境安装，但完整备份恢复失败$partialText；现存完整备份路径：$backupText，请勿删除")
+                }
+                android.util.Log.w("kimbox", "recovered interrupted runtime from complete backup ${recoveredFrom.absolutePath} before preflight")
+            }
+        }
+
         val installed = try {
-            if (marker.exists()) marker.readText().trim().toIntOrNull() else null
-        } catch (_: Exception) { null }
-        if (installed == RUNTIME_VERSION) {
-            // Pre-flight：即使 marker 正确，也验证关键文件完好。
-            // isFile 跟随符号链接（stat），允许指向普通文件的符号链接；同时排除
-            // 「同名目录」——损坏/中断的包操作可能留下 usr/bin/node 目录，它能过
-            // exists()+canExecute()，但 ProcessBuilder 拿到目录会在日志建立之前失败，
-            // 基于日志的自愈永不触发。缺失/损坏说明运行时被损坏（误删、文件系统错误等），需要重解压。
-            // 有界保护：由调用方（KimiService）控制同一启动内最多触发一次，避免死循环。
-            val missing = RUNTIME_CRITICAL_FILES.firstOrNull { (path, needExec) ->
-                val f = File(ctx.filesDir, path)
-                !f.isFile || !f.canRead() || (needExec && !f.canExecute())
-            }
-            if (missing == null) {
-                RuntimePatches.install(ctx)
-                return
-            }
-            android.util.Log.w("kimbox", "runtime pre-flight failed: ${missing.first} missing/unreadable${if (missing.second) "/not executable" else ""}, re-extracting")
+            marker.readText().trim().toIntOrNull()
+        } catch (_: IOException) { null }
+        if (!forceReinstall && installed == RUNTIME_VERSION && missingRuntimeCriticalFile(usr) == null) {
+            RuntimePatches.install(ctx)
+            return
         }
 
         val free = availableBytes
@@ -122,29 +205,103 @@ object RuntimeInstaller {
         // 在退役旧 usr/ 之前先验证 APK 内 runtime.pkg 的 SHA-256，避免坏包导致旧环境被清掉后新环境也解不出
         AssetHashVerifier.verifyAsset(ctx, "runtime.pkg", runtimePkgOpener)
 
-        // 旧树必须整体离开 usr/，否则覆盖式解压会在目录↔文件翻转、外部符号链接上出错，
-        // 并与残留混出缝合怪引擎。先原子改名到 cache 再尽力清理，避免内部异常条目卡住升级。
-        if (usr.isDirectory) {
-            KimiState.status = if (installed == null) "清理上次未完成的残留环境…" else "运行环境升级：正在清理旧环境…"
-            // 只有既不能改名又不能删除原路径才中止；cache 中的清理残留不参与引擎运行。
-            if (!retireRecursivelyNoFollow(usr, ctx.cacheDir)) {
-                throw IOException("旧环境清理不完整（可能有文件被占用），已中止；请重新打开 App 重试")
+        // 只有完整旧树才作为可回滚备份（usr.backup-*）；不完整 usr 只隔离保留到 usr.partial-*，绝不当作旧环境恢复。
+        val usrExistsAtSwap = pathExistsNoFollow(usr)
+        val hasOldUsr = usrExistsAtSwap && isCompleteRuntimeTree(usr)
+        var priorPartialQuarantine: File? = null
+        val backupDir: File? = if (hasOldUsr) {
+            val b = uniqueCacheTarget(ctx.cacheDir, "usr.backup-")
+            KimiState.status = "正在备份当前运行环境以便安全替换…"
+            if (!usr.renameTo(b) || pathExistsNoFollow(usr)) {
+                throw IOException("旧环境备份改名失败，已中止安装（原环境未改动）")
             }
+            b
+        } else {
+            if (usrExistsAtSwap) {
+                val q = uniqueCacheTarget(ctx.cacheDir, "usr.partial-")
+                if (!usr.renameTo(q) || pathExistsNoFollow(usr)) {
+                    throw IOException("原运行环境不完整且隔离失败，已中止安装；半成品保留在原路径 ${usr.absolutePath}，请勿删除")
+                }
+                priorPartialQuarantine = q
+            }
+            null
         }
 
         KimiState.status = if (installed == null) "首次运行：正在部署运行环境…" else "运行环境升级：正在部署新环境…"
         try {
-            extractTarGz(ctx, "runtime.pkg", ctx.filesDir, verifiedAlready = true)
+            if (extractNewRuntime != null) extractNewRuntime()
+            else extractTarGz(ctx, "runtime.pkg", ctx.filesDir, verifiedAlready = true)
+            missingRuntimeCriticalFile(usr)?.let { (path, _) ->
+                throw IOException("新运行环境关键文件不可用：usr/$path")
+            }
             RuntimePatches.install(ctx)
-            marker.parentFile?.mkdirs()
             marker.writeText("$RUNTIME_VERSION\n")
         } catch (t: Throwable) {
-            // 解一半的树宁可整个删掉：下次启动从干净状态重来，
-            // 避免同一个坏条目在每次启动时重复炸死（只能清数据的死局）
-            if (!deleteRecursivelyNoFollow(usr)) {
-                throw IOException("部署失败且残留清理不完整，请重新打开 App 重试", t)
+            // 回滚不能依赖递归删除成功：半成品内可能有 root/SELinux 权限不可删子目录。
+            // 先把半成品 usr/（目录或符号链接本身，不跟随链接）整体原子改名隔离，再立即把完整备份改回 filesDir/usr。
+            val hasPartial = pathExistsNoFollow(usr)
+            val partialQuarantine = if (hasPartial) uniqueCacheTarget(ctx.cacheDir, "usr.partial-") else null
+            val isolated = partialQuarantine == null ||
+                (usr.renameTo(partialQuarantine) && !pathExistsNoFollow(usr))
+            if (beforeRestoreRenameForTest != null && isolated) beforeRestoreRenameForTest.invoke()
+            val restored = isolated && if (backupDir != null) {
+                backupDir.renameTo(usr) && pathExistsNoFollow(usr)
+            } else {
+                // 原本没有完整旧 usr/：本次新解压的半成品已整体隔离移走，原路径回到干净状态
+                true
             }
-            throw t
+            // 只有旧树恢复成功后才清理隔离树（清理失败只记 warning）；
+            // 恢复失败时完整备份与半成品隔离现场都必须原样保留，供人工恢复核对
+            if (partialQuarantine != null && restored &&
+                pathExistsNoFollow(partialQuarantine)
+            ) {
+                if (!deleteRecursivelyNoFollow(partialQuarantine)) {
+                    android.util.Log.w("kimbox", "partial runtime quarantine remains in cache (old runtime restored unaffected): ${partialQuarantine.absolutePath}")
+                }
+            }
+            if (!restored) {
+                // 只报告此刻真实存在的路径：隔离 rename 失败时 partialQuarantine 并不存在，半成品仍在 usr 原路径。
+                val locations = LinkedHashSet<String>()
+                if (backupDir != null && pathExistsNoFollow(backupDir)) {
+                    locations.add("旧环境完整备份保留在 ${backupDir.absolutePath}")
+                }
+                if (partialQuarantine != null && pathExistsNoFollow(partialQuarantine)) {
+                    locations.add("半成品隔离路径 ${partialQuarantine.absolutePath}")
+                }
+                if (pathExistsNoFollow(usr)) {
+                    locations.add("半成品保留在原路径 ${usr.absolutePath}")
+                }
+                if (priorPartialQuarantine != null && pathExistsNoFollow(priorPartialQuarantine)) {
+                    locations.add("先前不完整环境隔离路径 ${priorPartialQuarantine.absolutePath}")
+                }
+                if (locations.isEmpty()) locations.add("无现存完整旧环境备份")
+                throw IOException(
+                    "部署失败且自动回滚未完成；${locations.joinToString("，")}，请勿删除",
+                    t,
+                )
+            }
+            if (backupDir != null) {
+                android.util.Log.w("kimbox", "runtime install failed; restored previous usr/ tree", t)
+                throw IOException("运行环境部署失败，已恢复原运行环境：${t.message}", t)
+            }
+            val preservedPrior = priorPartialQuarantine?.takeIf { pathExistsNoFollow(it) }
+            throw IOException(
+                if (preservedPrior != null) {
+                    "运行环境部署失败，无完整旧运行环境可恢复；原不完整环境已隔离保留在 ${preservedPrior.absolutePath}"
+                } else {
+                    "运行环境部署失败，无完整旧运行环境可恢复"
+                },
+                t,
+            )
+        }
+
+        // 新树完整就绪后，才清理所有已确认无用的旧备份与历史隔离树；任何失败路径都不会走到这里。
+        for (stale in (cacheEntriesWithPrefix(ctx.cacheDir, "usr.backup-") +
+            cacheEntriesWithPrefix(ctx.cacheDir, "usr.partial-"))) {
+            if (!pathExistsNoFollow(stale)) continue
+            if (!deleteRecursivelyNoFollow(stale)) {
+                android.util.Log.w("kimbox", "stale runtime backup/quarantine remains in cache: ${stale.absolutePath}")
+            }
         }
     }
 
@@ -355,7 +512,9 @@ object RuntimeInstaller {
                                         n = tar.read(buf)
                                     }
                                 }
-                                if (e.mode and 64 != 0) out.setExecutable(true, true)
+                                if (e.mode and 64 != 0 && !out.setExecutable(true, true)) {
+                                    throw IOException("无法设置执行权限：$name")
+                                }
                             }
                         }
                         count++

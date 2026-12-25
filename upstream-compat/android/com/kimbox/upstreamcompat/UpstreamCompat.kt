@@ -87,8 +87,8 @@ object UpstreamCompat {
     fun isAutoTrustEnabled(context: Context): Boolean = WorkspaceTrustCompat.isAutoTrustEnabled(context)
 
     @JvmStatic
-    fun setAutoTrustEnabled(context: Context, enabled: Boolean) {
-        WorkspaceTrustCompat.setAutoTrustEnabled(context, enabled)
+    fun setAutoTrustEnabled(context: Context, enabled: Boolean): Boolean {
+        return WorkspaceTrustCompat.setAutoTrustEnabled(context, enabled)
     }
 
     @JvmStatic
@@ -112,4 +112,31 @@ object UpstreamCompat {
 
     @JvmStatic
     fun getLastDurationMs(context: Context): Long = WorkspaceTrustCompat.getLastDurationMs(context)
+
+    @JvmStatic
+    fun revokeDefaultWorkspace(
+        context: Context,
+        port: Int?,
+        token: String?,
+        isEngineAlive: () -> Boolean = { true },
+    ): Boolean {
+        return WorkspaceTrustCompat.revokeDefaultWorkspace(context, port, token, isEngineAlive)
+    }
+
+    @JvmStatic
+    fun isPendingRevocation(context: Context): Boolean = WorkspaceTrustCompat.isPendingRevocation(context)
+
+    @JvmStatic
+    fun revokePendingWorkspace(
+        context: Context,
+        port: Int?,
+        token: String?,
+        isEngineAlive: () -> Boolean = { true },
+    ): Boolean {
+        return WorkspaceTrustCompat.revokePendingWorkspace(context, port, token, isEngineAlive)
+    }
+
+    @JvmStatic
+    fun getTrustUiState(context: Context): WorkspaceTrustCompat.TrustUiState =
+        WorkspaceTrustCompat.getTrustUiState(context)
 }

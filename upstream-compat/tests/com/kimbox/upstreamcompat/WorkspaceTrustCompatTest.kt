@@ -4,6 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class WorkspaceTrustCompatTest {
     private open class FakeGateway(
@@ -12,11 +15,14 @@ class WorkspaceTrustCompatTest {
         val defaultTrustOnCreate: Boolean = false,
         var failList: Boolean = false,
         var trustWriteWorks: Boolean = true,
+        var untrustWriteWorks: Boolean = true,
+        var untrustThrows: Boolean = false,
     ) : WorkspaceTrustCore.Gateway {
         var listCalls = 0
         var createCalls = 0
         var getTrustCalls = 0
         val trustPosts = mutableListOf<String>()
+        val untrustPosts = mutableListOf<String>()
         val createdPayloads = mutableListOf<Triple<String, String, String>>()
         private val idemKeys = mutableMapOf<String, WorkspaceTrustCore.WorkspaceItem>()
         private var nextNum = 1
@@ -47,6 +53,13 @@ class WorkspaceTrustCompatTest {
             trustPosts.add(workspaceId)
             if (trustWriteWorks) trust[workspaceId] = true
             return trustWriteWorks
+        }
+
+        override fun untrustWorkspace(workspaceId: String): Boolean {
+            untrustPosts.add(workspaceId)
+            if (untrustThrows) throw IOException("simulated untrust HTTP 500")
+            if (untrustWriteWorks) trust[workspaceId] = false
+            return untrustWriteWorks
         }
     }
 
@@ -641,5 +654,579 @@ class WorkspaceTrustCompatTest {
         )
         assertEquals(WorkspaceTrustCore.Outcome.BUDGET_EXHAUSTED, zeroBudget.outcome)
         assertEquals(0, factoryCalls)
+    }
+    @Test fun switchOffDuringGetTrustInFlightPreventsTrustWriteProbe() {
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val gw = object : FakeGateway() {
+            override fun getTrust(workspaceId: String): Boolean {
+                store.update { WorkspaceTrustCore.disableAutoTrustState(it) }
+                return trustPosts.isNotEmpty()
+            }
+        }
+        val report = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, report.outcome)
+        assertTrue(gw.trustPosts.isEmpty())
+        assertFalse(report.wroteTrust)
+        assertFalse(store.load().autoTrustEnabled)
+        assertFalse(store.load().userOptOut)
+    }
+
+    @Test fun disableDuringGetTrustWhenAlreadyTrustedReportsServerTrustAccuratelyWithoutWrite() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_preexisting_1", root)
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val gw = object : FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true)) {
+            override fun getTrust(workspaceId: String): Boolean {
+                val v = super.getTrust(workspaceId)
+                store.update { WorkspaceTrustCore.disableAutoTrustState(it) }
+                return v
+            }
+        }
+        val report = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, report.outcome)
+        assertTrue(report.trusted)
+        assertFalse(report.wroteTrust)
+        assertTrue(gw.trustPosts.isEmpty())
+    }
+
+    @Test fun preferenceReadFailureBeforeOrAfterGetTrustFailsClosedWithoutTrustPost() {
+        for (failOnSecondRead in listOf(false, true)) {
+            val store = WorkspaceTrustCore.InMemoryPolicyStore()
+            val failReads = AtomicBoolean(false)
+            val wrapped = object : WorkspaceTrustCore.PolicyStore {
+                override fun load(): WorkspaceTrustCore.PolicyState {
+                    if (failReads.get()) throw IOException("simulated prefs load failure")
+                    return store.load()
+                }
+                override fun save(state: WorkspaceTrustCore.PolicyState): Boolean = store.save(state)
+                override fun update(transform: (WorkspaceTrustCore.PolicyState) -> WorkspaceTrustCore.PolicyState): WorkspaceTrustCore.PolicyState {
+                    if (failReads.get()) throw IOException("simulated prefs load failure")
+                    return store.update(transform)
+                }
+            }
+            val gw = object : FakeGateway() {
+                override fun listWorkspaces(): List<WorkspaceTrustCore.WorkspaceItem> {
+                    val r = super.listWorkspaces()
+                    if (!failOnSecondRead) failReads.set(true)
+                    return r
+                }
+                override fun getTrust(workspaceId: String): Boolean {
+                    val r = super.getTrust(workspaceId)
+                    if (failOnSecondRead) failReads.set(true)
+                    return r
+                }
+            }
+            val report = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, wrapped)
+            assertEquals(WorkspaceTrustCore.Outcome.FAILED, report.outcome)
+            assertTrue(report.detail.orEmpty().startsWith("store_read_failed"))
+            assertTrue(gw.trustPosts.isEmpty())
+        }
+
+        val brokenInitial = object : WorkspaceTrustCore.PolicyStore {
+            override fun load(): WorkspaceTrustCore.PolicyState = throw IOException("disk broken")
+            override fun save(state: WorkspaceTrustCore.PolicyState): Boolean = false
+        }
+        var factoryCalls = 0
+        val r0 = WorkspaceTrustCore.ensureWithPolicy(
+            { factoryCalls++; FakeGateway() }, root, brokenInitial,
+        )
+        assertEquals(WorkspaceTrustCore.Outcome.FAILED, r0.outcome)
+        assertEquals(0, factoryCalls)
+    }
+
+    @Test fun policyStoreSaveFailureThrowsAndRevokeIntentFailureIsNotFakedAsPending() {
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        store.failSave = true
+        try {
+            store.update { it.copy(userOptOut = true) }
+            fail("expected save failure to throw")
+        } catch (_: IOException) {
+            // expected
+        }
+        assertFalse(store.load().userOptOut)
+
+        val gw = FakeGateway()
+        val report = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.FAILED, report.outcome)
+        assertEquals("revocation_persist_failed", report.detail)
+        assertFalse(store.load().userOptOut)
+        assertFalse(store.load().pendingRevocation)
+        assertTrue(gw.untrustPosts.isEmpty())
+    }
+
+    @Test fun toggleDisableDoesNotConflateWithExplicitRevokeIntent() {
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        store.update { WorkspaceTrustCore.disableAutoTrustState(it) }
+        val s1 = store.load()
+        assertFalse(s1.autoTrustEnabled)
+        assertFalse("toggle off is not a trust revocation opt-out", s1.userOptOut)
+        assertFalse("toggle off must not enqueue revocation", s1.pendingRevocation)
+
+        val gw = FakeGateway()
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_existing", root)
+        gw.items.add(item)
+        gw.trust[item.id] = true
+        val r = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, r.outcome)
+        assertTrue(gw.untrustPosts.isEmpty())
+        assertTrue(gw.trustPosts.isEmpty())
+
+        store.update { WorkspaceTrustCore.reEnableState(it) }
+        val offline = WorkspaceTrustCore.revokeWithPolicy(null, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.REVOCATION_PENDING, offline.outcome)
+        val s2 = store.load()
+        assertTrue(s2.userOptOut)
+        assertTrue(s2.pendingRevocation)
+        assertTrue("revoke intent must not conflate with toggling autoTrustEnabled", s2.autoTrustEnabled)
+        assertFalse(s2.pendingFirstTrustNotice)
+    }
+
+    @Test fun offlineRevokeThenNextEnginePassProcessesRevokeBeforeEnsureEvenWhenAutoTrustDisabled() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_srv_1", root)
+        val gw = FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true))
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+
+        val offline = WorkspaceTrustCore.revokeWithPolicy(null, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.REVOCATION_PENDING, offline.outcome)
+        assertEquals(0, gw.listCalls)
+        assertTrue(store.load().pendingRevocation && store.load().userOptOut)
+
+        store.update { WorkspaceTrustCore.disableAutoTrustState(it) }
+        val clock = FakeClock()
+        val firstPass = WorkspaceTrustCore.ensureWithPolicy(
+            { gw }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper,
+        )
+        assertEquals(WorkspaceTrustCore.Outcome.REVOKED, firstPass.outcome)
+        assertFalse(firstPass.trusted)
+        assertEquals(listOf(item.id), gw.untrustPosts)
+        assertTrue("pending revoke must never fall through to auto trust POST", gw.trustPosts.isEmpty())
+        assertFalse(gw.trust[item.id] == true)
+        assertFalse(store.load().pendingRevocation)
+        assertTrue(store.load().userOptOut)
+        assertFalse(store.load().autoTrustEnabled)
+        assertEquals("revoked", store.load().lastOutcome)
+
+        // 后续启动：pending 已清且 userOptOut 保留，直接 OPTED_OUT，0 新增网关请求。
+        val callsAfter = gw.listCalls
+        val later = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.OPTED_OUT, later.outcome)
+        assertEquals(callsAfter, gw.listCalls)
+        assertEquals(1, gw.untrustPosts.size)
+    }
+
+    @Test fun onlineRevokeFailureKeepsPendingObservableAndRetryableWithoutAutoTrusting() {
+        for (mode in listOf("http_false", "exception", "still_true")) {
+            val item = WorkspaceTrustCore.WorkspaceItem("wm_srv_2", root)
+            val gw = FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true))
+            gw.untrustWriteWorks = mode != "http_false"
+            gw.untrustThrows = mode == "exception"
+            val store = WorkspaceTrustCore.InMemoryPolicyStore()
+            WorkspaceTrustCore.revokeWithPolicy(null, root, store)
+
+            if (mode == "still_true") {
+                // untrust POST 声称成功但服务端仍 trusted=true，必须靠 getTrust 复核拦住并保留 pending。
+                val gwLying = object : FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true)) {
+                    override fun untrustWorkspace(workspaceId: String): Boolean {
+                        untrustPosts.add(workspaceId)
+                        trust[workspaceId] = true
+                        return false
+                    }
+                }
+                val clock = FakeClock()
+                val r = WorkspaceTrustCore.ensureWithPolicy(
+                    { gwLying }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper,
+                )
+                assertEquals(WorkspaceTrustCore.Outcome.FAILED, r.outcome)
+                assertTrue(store.load().pendingRevocation)
+                assertTrue(store.load().userOptOut)
+                assertTrue(gwLying.trustPosts.isEmpty())
+            } else {
+                val clock = FakeClock()
+                val r = WorkspaceTrustCore.ensureWithPolicy(
+                    { gw }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper,
+                )
+                assertEquals(WorkspaceTrustCore.Outcome.FAILED, r.outcome)
+                assertEquals(3, r.attempts)
+                assertTrue(store.load().pendingRevocation)
+                assertTrue(store.load().userOptOut)
+                assertEquals("failed", store.load().lastOutcome)
+                assertTrue(gw.trustPosts.isEmpty())
+            }
+
+            // 恢复后再次重试成功并清除 pending。
+            gw.untrustThrows = false
+            gw.untrustWriteWorks = true
+            gw.trust[item.id] = true
+            val retryStore = if (mode == "still_true") store else store
+            val retry = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, retryStore)
+            assertEquals(WorkspaceTrustCore.Outcome.REVOKED, retry.outcome)
+            assertFalse(store.load().pendingRevocation)
+            assertFalse(gw.trust[item.id] == true)
+        }
+    }
+
+    @Test fun pendingRevocationBudgetExhaustionKeepsPendingAndDoesNotAffectEngineLivenessOrUiReady() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_slow", root)
+        val clock = FakeClock()
+        val gw = object : FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true)) {
+            override fun listWorkspaces(): List<WorkspaceTrustCore.WorkspaceItem> {
+                clock.nowNs += 10_000_000_000L
+                return super.listWorkspaces()
+            }
+        }
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        WorkspaceTrustCore.revokeWithPolicy(null, root, store)
+        val report = WorkspaceTrustCore.ensureWithPolicy(
+            { gw }, root, store, budgetMs = 100L, nanoClock = clock.nanoClock, sleeper = clock.sleeper,
+        )
+        assertEquals(WorkspaceTrustCore.Outcome.BUDGET_EXHAUSTED, report.outcome)
+        assertTrue(store.load().pendingRevocation)
+        assertTrue(gw.trustPosts.isEmpty())
+        assertTrue(WorkspaceTrustCore.shouldPublishEngineUi(true, false, true, true))
+    }
+
+    @Test fun manualReEnableDuringOnlineRevokeBeforePostCancelsRevocation() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_cancel", root)
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val gw = object : FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true)) {
+            override fun listWorkspaces(): List<WorkspaceTrustCore.WorkspaceItem> {
+                val l = super.listWorkspaces()
+                store.update { WorkspaceTrustCore.reEnableState(it) }
+                return l
+            }
+        }
+        val report = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store)
+        assertEquals("revocation_cancelled", report.detail)
+        assertTrue(gw.untrustPosts.isEmpty())
+        assertFalse(store.load().pendingRevocation)
+        assertFalse(store.load().userOptOut)
+        assertTrue(store.load().autoTrustEnabled)
+    }
+
+    @Test fun reEnableStateClearsQueuedOfflineRevokeAndAllowsFreshTrustWithoutFirstNoticeRepeat() {
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        WorkspaceTrustCore.revokeWithPolicy(null, root, store)
+        assertTrue(store.load().pendingRevocation)
+        store.update { WorkspaceTrustCore.reEnableState(it) }
+        val s = store.load()
+        assertFalse(s.pendingRevocation)
+        assertFalse(s.userOptOut)
+        assertTrue(s.autoTrustEnabled)
+
+        val gw = FakeGateway()
+        val r = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.TRUSTED_WROTE, r.outcome)
+        assertTrue(gw.untrustPosts.isEmpty())
+        assertFalse(r.firstAutoTrust)
+        assertFalse(store.load().pendingFirstTrustNotice)
+    }
+
+    @Test fun inFlightGetTrustConcurrentSwitchOffAndOfflineRevokeRacesNeverWriteTrust() {
+        repeat(10) {
+            val store = WorkspaceTrustCore.InMemoryPolicyStore()
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val gw = object : FakeGateway() {
+                override fun getTrust(workspaceId: String): Boolean {
+                    entered.countDown()
+                    release.await(3, TimeUnit.SECONDS)
+                    return super.getTrust(workspaceId)
+                }
+            }
+            val worker = Thread {
+                WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, budgetMs = 5_000L)
+            }
+            worker.start()
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            // 模拟设置页并发：主线程先提交离线撤销（立即落盘 userOptOut/pending），另一线程关闭开关。
+            val tToggle = Thread {
+                store.update { WorkspaceTrustCore.disableAutoTrustState(it) }
+            }
+            tToggle.start()
+            val revokeReport = WorkspaceTrustCore.revokeWithPolicy(null, root, store)
+            assertEquals(WorkspaceTrustCore.Outcome.REVOCATION_PENDING, revokeReport.outcome)
+            release.countDown()
+            tToggle.join(2000)
+            worker.join(3000)
+            assertFalse("worker thread leaked", worker.isAlive)
+            assertTrue(gw.trustPosts.isEmpty())
+            assertTrue(store.load().userOptOut)
+            // 在途 ensure 可能已在当前轮直接执行并确认了在线撤销（清 pending），或退出后留待下轮处理；
+            // 两种收敛路径都必须满足：零 trust POST、保持 userOptOut，且若已清 pending 则服务端确实已撤销。
+            if (!store.load().pendingRevocation) {
+                assertTrue(gw.untrustPosts.isNotEmpty())
+                assertFalse(gw.trust[gw.items.first().id] == true)
+            }
+        }
+    }
+
+    @Test fun concurrentToggleDisableAndRevokeIntentRacesKeepRevocationDurable() {
+        repeat(20) {
+            val store = WorkspaceTrustCore.InMemoryPolicyStore()
+            val start = CountDownLatch(1)
+            val t1 = Thread {
+                start.await()
+                store.update { WorkspaceTrustCore.disableAutoTrustState(it) }
+            }
+            val t2 = Thread {
+                start.await()
+                WorkspaceTrustCore.revokeWithPolicy(null, root, store)
+            }
+            t1.start(); t2.start()
+            start.countDown()
+            t1.join(2000); t2.join(2000)
+            val st = store.load()
+            assertTrue(st.userOptOut)
+            assertTrue(st.pendingRevocation)
+            assertFalse(st.autoTrustEnabled)
+
+            // 并发完成后下一轮在线确保：即使开关关闭也先完成撤销，且不做 trust POST。
+            val item = WorkspaceTrustCore.WorkspaceItem("wm_after_race", root)
+            val gw = FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true))
+            val r = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+            assertEquals(WorkspaceTrustCore.Outcome.REVOKED, r.outcome)
+            assertTrue(gw.trustPosts.isEmpty())
+            assertFalse(store.load().pendingRevocation)
+        }
+    }
+
+    @Test fun reEnableAndFreshRevokeMaintainLastRevokeCancelledFlag() {
+        val cancelled = WorkspaceTrustCore.reEnableState(
+            WorkspaceTrustCore.PolicyState(
+                userOptOut = true, pendingRevocation = true, lastRevokeCancelled = false,
+            ),
+        )
+        assertTrue(cancelled.lastRevokeCancelled)
+        assertFalse(cancelled.userOptOut)
+        assertFalse(cancelled.pendingRevocation)
+
+        // 单纯关闭自动开关不取消撤销意图，也不改变撤销取消标记。
+        val toggledOff = WorkspaceTrustCore.disableAutoTrustState(cancelled)
+        assertTrue(toggledOff.lastRevokeCancelled)
+        assertFalse(toggledOff.autoTrustEnabled)
+
+        val freshRevoke = WorkspaceTrustCore.revokeIntentState(cancelled, root)
+        assertFalse(freshRevoke.lastRevokeCancelled)
+        assertTrue(freshRevoke.userOptOut)
+        assertTrue(freshRevoke.pendingRevocation)
+    }
+
+    @Test fun reEnableDuringRevokeConfirmGetDoesNotOverwriteOptOutOrBaseline() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_confirm_re", root)
+        val store = WorkspaceTrustCore.InMemoryPolicyStore(
+            WorkspaceTrustCore.PolicyState(
+                autoTrustEnabled = true, userOptOut = true, everAutoTrusted = true, pendingRevocation = true,
+            ),
+        )
+        var untrustCalled = false
+        var reEnableApplied = false
+        val gw = object : FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true)) {
+            override fun untrustWorkspace(workspaceId: String): Boolean {
+                untrustCalled = true
+                return super.untrustWorkspace(workspaceId)
+            }
+            override fun getTrust(workspaceId: String): Boolean {
+                if (untrustCalled && !reEnableApplied) {
+                    reEnableApplied = true
+                    store.update { WorkspaceTrustCore.reEnableState(it) }
+                }
+                return super.getTrust(workspaceId)
+            }
+        }
+
+        val report = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, budgetMs = 5_000L)
+        assertEquals(1, gw.untrustPosts.size)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, report.outcome)
+        assertEquals("revocation_cancelled_after_untrust", report.detail)
+        val after = store.load()
+        assertFalse(after.userOptOut)
+        assertFalse(after.pendingRevocation)
+        assertTrue(after.autoTrustEnabled)
+        // 撤销基线不得回填为 normalized root，否则下一次 ensure 会把在途窗口的 trusted=false 误判为外部撤销。
+        assertNull(after.observedRoot)
+
+        // 随后 MainActivity 发出的 ensure 必须能真正补做信任，证明用户最后意图收敛。
+        val ensure = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, budgetMs = 5_000L)
+        assertEquals(WorkspaceTrustCore.Outcome.TRUSTED_WROTE, ensure.outcome)
+        assertTrue(ensure.trusted)
+        assertFalse(store.load().userOptOut)
+    }
+
+    @Test fun persistIntentFalseNeverReplaysCancelledOrCompletedRevoke() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_persist_once", root)
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        // 模拟 ioLock 外首次落盘撤销意图。
+        WorkspaceTrustCore.revokeWithPolicy(null, root, store)
+        assertTrue(store.load().pendingRevocation)
+        // 用户排队等 ioLock 期间手动恢复，随后旧请求获得锁。
+        store.update { WorkspaceTrustCore.reEnableState(it) }
+        val gw = FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true))
+
+        val cancelled = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, persistIntent = false)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, cancelled.outcome)
+        assertEquals("revocation_cancelled", cancelled.detail)
+        assertTrue(gw.untrustPosts.isEmpty())
+        assertEquals(0, gw.listCalls)
+        assertFalse(store.load().userOptOut)
+        assertFalse(store.load().pendingRevocation)
+
+        // 另一并发撤销已完成（userOptOut=true, pendingRevocation=false）时也不重放 POST untrust。
+        store.update { WorkspaceTrustCore.revokeIntentState(it, root).copy(pendingRevocation = false) }
+        val done = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, persistIntent = false)
+        assertEquals(WorkspaceTrustCore.Outcome.OPTED_OUT, done.outcome)
+        assertEquals("already_revoked", done.detail)
+        assertTrue(gw.untrustPosts.isEmpty())
+
+        // persistIntent=false 且撤销意图仍有效时，正常在线撤销一次并复核。
+        store.update { WorkspaceTrustCore.revokeIntentState(it, root) }
+        val active = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, persistIntent = false)
+        assertEquals(WorkspaceTrustCore.Outcome.REVOKED, active.outcome)
+        assertEquals(1, gw.untrustPosts.size)
+        assertFalse(store.load().pendingRevocation)
+        assertTrue(store.load().userOptOut)
+    }
+
+    @Test fun reEnableBetweenUntrustPostAndConfirmGetStopsRemainingRetry() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_post_window", root)
+        val store = WorkspaceTrustCore.InMemoryPolicyStore(
+            WorkspaceTrustCore.PolicyState(autoTrustEnabled = true, userOptOut = true, pendingRevocation = true),
+        )
+        var cancelled = false
+        val gw = object : FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true)) {
+            override fun untrustWorkspace(workspaceId: String): Boolean {
+                val r = super.untrustWorkspace(workspaceId)
+                if (!cancelled) {
+                    cancelled = true
+                    store.update { WorkspaceTrustCore.reEnableState(it) }
+                }
+                // 服务端 untrust 尚未生效，confirm GET 仍 true，旧实现会进入 backoff 后重试。
+                trust[workspaceId] = true
+                return r
+            }
+        }
+
+        val report = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, budgetMs = 5_000L, maxAttempts = 3)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, report.outcome)
+        assertEquals("revocation_cancelled", report.detail)
+        assertEquals("在途取消后不得发出第二次 untrust POST", 1, gw.untrustPosts.size)
+        assertFalse(store.load().userOptOut)
+        assertFalse(store.load().pendingRevocation)
+    }
+
+    @Test fun freshDirectPersistIntentTrueAfterReEnableUntrustsNormally() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_fresh_direct", root)
+        val store = WorkspaceTrustCore.InMemoryPolicyStore(WorkspaceTrustCore.PolicyState(autoTrustEnabled = true))
+        val reEnabled = store.update { WorkspaceTrustCore.reEnableState(it) }
+        assertTrue(reEnabled.lastRevokeCancelled)
+
+        val gw = FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true))
+        val report = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, persistIntent = true)
+        assertEquals(WorkspaceTrustCore.Outcome.REVOKED, report.outcome)
+        assertTrue(report.trusted.not())
+        assertEquals(listOf(item.id), gw.untrustPosts)
+        assertTrue(store.load().userOptOut)
+        assertFalse(store.load().pendingRevocation)
+        assertFalse(store.load().lastRevokeCancelled)
+    }
+
+    @Test fun pendingOnlyPersistIntentFalseWithoutPendingNeverCreatesIntentOrCallsGateway() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_pending_none", root)
+        val store = WorkspaceTrustCore.InMemoryPolicyStore(
+            WorkspaceTrustCore.PolicyState(autoTrustEnabled = true, userOptOut = false, pendingRevocation = false),
+        )
+        val gw = FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true))
+        val report = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, persistIntent = false)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, report.outcome)
+        assertEquals(0, gw.listCalls)
+        assertTrue(gw.untrustPosts.isEmpty())
+        assertFalse(store.load().userOptOut)
+        assertFalse(store.load().pendingRevocation)
+    }
+
+    @Test fun pendingOnlyPersistIntentFalseCancelledDuringListDoesZeroUntrust() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_pending_cancel_list", root)
+        val store = WorkspaceTrustCore.InMemoryPolicyStore(
+            WorkspaceTrustCore.PolicyState(autoTrustEnabled = true, userOptOut = true, pendingRevocation = true, observedRoot = root),
+        )
+        val gw = object : FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true)) {
+            override fun listWorkspaces(): List<WorkspaceTrustCore.WorkspaceItem> {
+                val r = super.listWorkspaces()
+                store.update { WorkspaceTrustCore.reEnableState(it) }
+                return r
+            }
+        }
+        val report = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, persistIntent = false)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, report.outcome)
+        assertTrue(gw.untrustPosts.isEmpty())
+        assertFalse(store.load().userOptOut)
+        assertFalse(store.load().pendingRevocation)
+    }
+
+    @Test fun pendingOnlyPersistIntentFalseReEnableDuringConfirmGetPreservesLatestIntent() {
+        val item = WorkspaceTrustCore.WorkspaceItem("wm_pending_confirm_re", root)
+        val store = WorkspaceTrustCore.InMemoryPolicyStore(
+            WorkspaceTrustCore.PolicyState(autoTrustEnabled = true, userOptOut = true, pendingRevocation = true, observedRoot = root),
+        )
+        var untrustSent = false
+        val gw = object : FakeGateway(items = mutableListOf(item), trust = mutableMapOf(item.id to true)) {
+            override fun untrustWorkspace(workspaceId: String): Boolean {
+                untrustSent = true
+                return super.untrustWorkspace(workspaceId)
+            }
+            override fun getTrust(workspaceId: String): Boolean {
+                if (untrustSent) store.update { WorkspaceTrustCore.reEnableState(it) }
+                return super.getTrust(workspaceId)
+            }
+        }
+        val report = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, persistIntent = false)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, report.outcome)
+        assertEquals("revocation_cancelled_after_untrust", report.detail)
+        assertFalse(store.load().userOptOut)
+        assertFalse(store.load().pendingRevocation)
+        assertNull(store.load().observedRoot)
+    }
+
+    @Test fun pendingRevokeNeverFollowsStorageFallbackOrCreatesAnotherWorkspace() {
+        val original = WorkspaceTrustCore.WorkspaceItem("external", root)
+        val fallback = WorkspaceTrustCore.WorkspaceItem("internal", "/internal/workspace")
+        val gw = FakeGateway(mutableListOf(original, fallback), mutableMapOf("external" to true, "internal" to true))
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        WorkspaceTrustCore.revokeWithPolicy(null, root, store)
+        WorkspaceTrustCore.ensureWithPolicy({ gw }, fallback.dirPath, store)
+        WorkspaceTrustCore.revokeWithPolicy({ gw }, fallback.dirPath, store)
+        assertTrue(store.load().pendingRevocation)
+        assertEquals(root, store.load().observedRoot)
+        assertTrue(gw.untrustPosts.isEmpty())
+        gw.items.remove(original)
+        WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, maxAttempts = 1)
+        assertEquals(0, gw.createCalls)
+        assertTrue(store.load().pendingRevocation)
+        gw.items.add(original)
+        assertEquals(WorkspaceTrustCore.Outcome.REVOKED, WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store).outcome)
+        assertEquals(listOf(original.id), gw.untrustPosts)
+        assertEquals(true, gw.trust[fallback.id])
+        assertFalse(store.load().pendingRevocation)
+    }
+
+    @Test fun changedWorkspaceIdCannotConfirmPendingRevoke() {
+        val store = WorkspaceTrustCore.InMemoryPolicyStore(
+            WorkspaceTrustCore.PolicyState(observedRoot = root, observedWorkspaceId = "original"))
+        val gw = FakeGateway(mutableListOf(WorkspaceTrustCore.WorkspaceItem("replacement", root)))
+        WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, maxAttempts = 1)
+        assertTrue(store.load().pendingRevocation)
+        assertTrue(gw.untrustPosts.isEmpty())
+    }
+
+    @Test fun staleConfirmationCannotClearNewRevokeForSameDirectory() {
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val gw = object : FakeGateway(mutableListOf(WorkspaceTrustCore.WorkspaceItem("original", root))) {
+            override fun getTrust(workspaceId: String): Boolean {
+                store.update { WorkspaceTrustCore.reEnableState(it) }
+                WorkspaceTrustCore.revokeWithPolicy(null, root, store)
+                return false
+            }
+        }
+        val result = WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store)
+        assertNotEquals(WorkspaceTrustCore.Outcome.REVOKED, result.outcome)
+        assertTrue(store.load().pendingRevocation)
     }
 }

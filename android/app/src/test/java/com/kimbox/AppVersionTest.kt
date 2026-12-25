@@ -84,4 +84,31 @@ class AppVersionTest {
         assertFalse(downgradeCase.isUpgrade)
         assertTrue(downgradeCase.isCurrentAheadOfOnline)
     }
+
+    @Test fun formalUsersNeverReceiveFormallyTaggedGithubPrerelease() {
+        val githubRcFormalTag = UpdatePolicy.Candidate("0.6.0", "rc", "", emptyList(), prerelease = true)
+        val stable = UpdatePolicy.Candidate("0.5.6", "stable", "", emptyList(), prerelease = false)
+        val sel = UpdatePolicy.selectBest("0.5.5", listOf(githubRcFormalTag, stable))!!
+        assertEquals("0.5.6", sel.candidate.version)
+        assertTrue(sel.isUpgrade)
+
+        // 即使线上只有 GitHub 标记为 prerelease 的正式标签候选，正式用户也绝不提示升级
+        val onlyRc = UpdatePolicy.selectBest("0.5.5", listOf(githubRcFormalTag))
+        assertTrue(onlyRc == null || !onlyRc.isUpgrade)
+        assertFalse(UpdatePolicy.isUpgradeAvailable("0.5.5", "0.6.0", candidateGithubPrerelease = true))
+        assertTrue(UpdatePolicy.isUpgradeAvailable("0.5.5", "0.6.0", candidateGithubPrerelease = false))
+        // 正式标签 + GitHub prerelease 且无 SemVer 后缀的候选不归属 spdev 预发布通道
+        assertFalse(UpdatePolicy.isUpgradeAvailable("0.5.5-spdev.4", "0.6.0", candidateGithubPrerelease = true))
+        assertFalse(UpdatePolicy.isUpgradeAvailable("0.5.5-spdev.4", "0.5.5", candidateGithubPrerelease = true))
+    }
+
+    @Test fun spdevPrereleaseFlagPolicyIsConsistentWithSemverChannel() {
+        // spdev 用户可晋升真正的正式版（GitHub prerelease=false）
+        assertTrue(UpdatePolicy.isUpgradeAvailable("0.5.5-spdev.4", "0.5.5", candidateGithubPrerelease = false))
+        // 同通道 spdev 预发布标签按标签通道识别（即便发布者漏勾/多勾 GitHub prerelease 复选框）
+        assertTrue(UpdatePolicy.isUpgradeAvailable("0.5.5-spdev.4", "0.5.5-spdev.10", candidateGithubPrerelease = true))
+        assertTrue(UpdatePolicy.isUpgradeAvailable("0.5.5-spdev.4", "0.5.5-spdev.10", candidateGithubPrerelease = false))
+        // 仍不跨其它预发布通道
+        assertFalse(UpdatePolicy.isUpgradeAvailable("0.5.5-spdev.4", "0.5.6-beta.1", candidateGithubPrerelease = true))
+    }
 }
