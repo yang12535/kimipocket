@@ -596,4 +596,148 @@ class EngineWakeLockControllerTest {
         r.scheduler.advanceBy(300_000L)
         assertEquals("no safety reacquire after release", countAfterRelease, r.handle.acquireTimeouts.size)
     }
+
+    private fun Rig.wsConnected() {
+        WakeCallbackContext.sequence.remove()
+        WakeCallbackContext.confirmedIds.remove()
+        controller.onWsConnected()
+    }
+
+    private fun Rig.wsDisconnected() {
+        WakeCallbackContext.sequence.remove()
+        WakeCallbackContext.confirmedIds.remove()
+        controller.onWsDisconnected()
+    }
+
+    private val nextTestSeq = java.util.concurrent.atomic.AtomicLong(10_000L)
+
+    private fun Rig.activeWithConfirmed(ids: Set<String>, confirmed: Set<String>) {
+        WakeCallbackContext.sequence.set(nextTestSeq.incrementAndGet())
+        WakeCallbackContext.confirmedIds.set(confirmed)
+        controller.onActiveTurnsChanged(ids)
+        WakeCallbackContext.confirmedIds.remove()
+        WakeCallbackContext.sequence.remove()
+    }
+
+    private fun Rig.onConfirmedActiveTurn(id: String) {
+        wsConnected()
+        activeWithConfirmed(setOf(id), setOf(id))
+        assertTrue(controller.snapshot().liveActiveHold)
+    }
+
+    private fun Rig.exhaustUnconfirmedBudget(oldId: String = "old1") {
+        onConfirmedActiveTurn(oldId)
+        wsDisconnected()
+        scheduler.advanceBy(30_000L)
+        assertTrue("still within initial 45s disconnect grace", handle.isHeld)
+        // t=30s 重连进入 45s revalidation；t=45s 再次断线，disconnect 窗口被 t=90s 总预算截断。
+        wsConnected()
+        assertTrue("revalidation hold after t=30s reconnect", controller.snapshot().revalidationHold)
+        scheduler.advanceBy(15_000L)
+        wsDisconnected()
+        assertTrue("second disconnect holds until shared cap", handle.isHeld)
+        scheduler.advanceBy(44_999L)
+        assertTrue("still held 1ms before t=90s cap", handle.isHeld)
+        scheduler.advanceBy(1L)
+        assertFalse("unconfirmed cap exhausted must release lock", handle.isHeld)
+        assertTrue(diags.any { it.contains("unconfirmed_budget_exhausted") })
+    }
+
+    @Test fun exhaustedUnconfirmedBudgetBlocksSameSetRenewalButResetsWhenBatchEmpties() {
+        val r = Rig()
+        r.exhaustUnconfirmedBudget("old1")
+
+        // 同一批未确认 old1：重连、断线、回显都不能恢复持锁或续期。
+        r.wsDisconnected()
+        r.scheduler.advanceBy(1_000L)
+        r.wsConnected()
+        r.activeWithConfirmed(setOf("old1"), emptySet())
+        assertFalse("same unconfirmed batch must not renew budget after exhaustion", r.handle.isHeld)
+        r.wsDisconnected()
+        assertFalse("same unconfirmed batch disconnect must not hold after exhaustion", r.handle.isHeld)
+        r.wsConnected()
+
+        // 旧批次结束（清空）：结束 grace 45s 后释放，同时预算耗尽标记复位。
+        r.activeWithConfirmed(emptySet(), emptySet())
+        assertTrue(r.controller.snapshot().graceHold)
+        r.scheduler.advanceBy(45_000L)
+        assertFalse(r.handle.isHeld)
+
+        // 全新任务 new2 获得新鲜确认后断线，必须重新获得完整 45s 断线宽限。
+        r.onConfirmedActiveTurn("new2")
+        r.controller.onRestSnapshotApplied(1, 1)
+        r.wsDisconnected()
+        assertTrue("new turn after old batch ended must get disconnect grace", r.controller.snapshot().disconnectHold)
+        assertTrue(r.handle.isHeld)
+        r.scheduler.advanceBy(44_999L)
+        assertTrue(r.handle.isHeld)
+        r.scheduler.advanceBy(1L)
+        assertFalse(r.handle.isHeld)
+        assertTrue("must end with ordinary disconnect_grace_expired rather than budget exhaustion", r.diags.contains("disconnect_grace_expired"))
+    }
+
+    @Test fun exhaustedUnconfirmedBudgetResetsOnFreshCompleteSnapshotConfirmation() {
+        val r = Rig()
+        r.exhaustUnconfirmedBudget("s1")
+
+        // 集合未变空，但本连接内新鲜完整 REST 快照明确确认 s1 仍活跃：旧未确认预算已了结。
+        r.wsConnected()
+        r.activeWithConfirmed(setOf("s1"), emptySet())
+        assertFalse("unconfirmed carried-over turn must not hold before REST confirmation", r.handle.isHeld)
+        r.controller.onRestSnapshotApplied(itemCount = 1, totalCount = 1)
+        assertTrue("fresh complete snapshot confirms still-active turn", r.controller.snapshot().liveActiveHold)
+        assertTrue(r.handle.isHeld)
+
+        r.wsDisconnected()
+        assertTrue("after fresh confirmation new disconnect must get 45s grace", r.controller.snapshot().disconnectHold)
+        assertTrue(r.handle.isHeld)
+        r.scheduler.advanceBy(44_999L)
+        assertTrue(r.handle.isHeld)
+        r.scheduler.advanceBy(1L)
+        assertFalse(r.handle.isHeld)
+    }
+
+    @Test fun exhaustedUnconfirmedBudgetResetsOnEngineProcessGone() {
+        val r = Rig()
+        r.exhaustUnconfirmedBudget("old_proc_turn")
+        r.controller.onEngineProcessGone()
+        r.wsDisconnected()
+        assertFalse(r.handle.isHeld)
+
+        r.controller.beginStartupProtection()
+        r.onConfirmedActiveTurn("new_proc_turn")
+        r.controller.onRestSnapshotApplied(1, 1)
+        r.controller.endStartupProtection()
+        r.wsDisconnected()
+        assertTrue("new engine lifecycle after process gone must get fresh disconnect grace", r.controller.snapshot().disconnectHold)
+        assertTrue(r.handle.isHeld)
+        r.scheduler.advanceBy(45_000L)
+        assertFalse(r.handle.isHeld)
+    }
+
+    @Test fun partialConfirmationDoesNotResetUnconfirmedBudgetWhileSiblingUnconfirmed() {
+        val r = Rig()
+        r.wsConnected()
+        r.activeWithConfirmed(setOf("a", "b"), emptySet())
+        r.wsDisconnected()
+        r.scheduler.advanceBy(30_000L)
+        r.wsConnected()
+        r.scheduler.advanceBy(15_000L)
+        r.wsDisconnected()
+        r.scheduler.advanceBy(44_999L)
+        assertTrue("still held before shared t=90s cap", r.handle.isHeld)
+        r.scheduler.advanceBy(1L)
+        assertFalse("both unconfirmed budget exhausted at t=90s", r.handle.isHeld)
+        assertTrue(r.diags.any { it.contains("unconfirmed_budget_exhausted") })
+
+        // 只确认 a，b 仍未确认：预算不可因部分确认而复位。
+        r.wsConnected()
+        assertFalse("reconnect after budget exhaustion must not re-hold unconfirmed set", r.handle.isHeld)
+        r.activeWithConfirmed(setOf("a", "b"), setOf("a"))
+        assertTrue("confirmed sibling a holds liveActiveHold while online", r.handle.isHeld)
+
+        r.wsDisconnected()
+        assertFalse("unconfirmed sibling b budget remains exhausted across disconnect", r.handle.isHeld)
+        assertFalse(r.controller.snapshot().disconnectHold)
+    }
 }

@@ -471,7 +471,7 @@ class EngineWakeLockController(
         unconfirmedCapTimer = null
         ++unconfirmedCapGen
         unconfirmedCapDeadline = null
-        if (markExhausted) unconfirmedCapExhausted = true
+        unconfirmedCapExhausted = markExhausted
     }
 
     private fun scheduleGraceLocked(durationMs: Long) {
