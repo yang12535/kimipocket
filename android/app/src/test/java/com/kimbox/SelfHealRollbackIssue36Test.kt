@@ -4,8 +4,6 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
-import java.io.ByteArrayOutputStream
-import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.runner.RunWith
@@ -18,21 +16,48 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.file.Files
+import java.util.Base64
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SelfHealRollbackIssue36Test {
-    // 纯源码 CI 没有两个 .pkg。只在本测试的 Robolectric 资源中挂载小型归档和匹配清单，
-    // 让缺包、坏哈希、解压及回滚都经过生产校验。带完整构建资产时直接使用原包。
+    private companion object {
+        // 固定最小 tar.gz 与独立写死的哈希，避免测试用被测实现生成可信基线。
+        val SOURCE_ONLY_PACKAGES = mapOf(
+            "runtime.pkg" to Base64.getDecoder().decode(
+                "H4sIAAAAAAAC/+3V3QqCMBiA4R13Fd6AuulmlxNZC4RS2E94+c2OQujQUfg+MDZ2soPx8kXv6sqF09M6P0yj2IJMOq3fe7Lek/bjnO6VPMpGFFJkEH04u6IQO6XkQWC/Yuq/H8Z6nK52qzeWqI/GfO9f6XX/qtX0n8NtmEN0ttzy//Hb/d+HflnBukecSzvbS+WnnPNfred/Y0xH/zn7T/9PDAAAAAAAAAAAAADwx17lNx0IACgAAA==",
+            ),
+            "kimihome.pkg" to Base64.getDecoder().decode(
+                "H4sIAAAAAAAC/+3UywqCQBSA4Vn3FL7AeMNy3SIikjb1AqJTDF7REerts1oI7coQwv/bnOFsD//YmS60TKpUOevt5nA62kUqfsztrYLgOXvv03W9cHg/9p7n+UthuWICXWvixrLETJ311XSNkvFFlaZdCMyLPfTfZjrPW+exqKskU0Z2dRob5Rz3uyga8S983v8yDHz6n7L/16npn/4LVVTNTepSm9Hlf9t/0H8A9D9l/6+r0z8AAAAAAAAAAAAA/Ks7Ob9ZEQAoAAA=",
+            ),
+        )
+        val SOURCE_ONLY_HASHES = mapOf(
+            "runtime.pkg" to "cbeca8225af969dd1b5641ce25dc62fe5cf96a6dd8c6de41a6becdbe81eec89c",
+            "kimihome.pkg" to "1262a7d8a247d69a7a06029be9ce2d03d5866dd55aab2eff14bb6144d348e81d",
+        )
+    }
+
+    // 纯源码 CI 没有两个 .pkg。只为本测试挂载固定的小型 tar.gz 资产和固定哈希清单，
+    // 让生产校验逻辑照常执行；带完整构建资产时直接使用原包。
     @Before
     fun supplySourceOnlyFixtures() {
         val app = RuntimeEnvironment.getApplication()
-        val names = listOf("runtime.pkg", "kimihome.pkg")
-        if (app.assets.list("").orEmpty().any { it in names }) return
-        val emptyTar = ByteArrayOutputStream().apply {
-            GZIPOutputStream(this).use { it.write(ByteArray(1024)) }
-        }.toByteArray()
-        val digest = AssetHashVerifier.sha256Hex(emptyTar.inputStream())
+        val existing = app.assets.list("").orEmpty().toSet()
+        val missing = SOURCE_ONLY_PACKAGES.keys.filterNot { it in existing }
+        if (missing.isEmpty()) return
+        val productionManifest = app.assets.open(AssetHashVerifier.MANIFEST_ASSET).use {
+            it.readBytes().toString(Charsets.UTF_8)
+        }
+        val manifest = SOURCE_ONLY_PACKAGES.keys.joinToString("\n") { name ->
+            val digest = if (name in existing) {
+                requireNotNull(AssetHashVerifier.parseExpectedHash(productionManifest, name)) {
+                    "production manifest is missing $name"
+                }
+            } else {
+                SOURCE_ONLY_HASHES.getValue(name)
+            }
+            "$digest  $name"
+        } + "\n"
         val fixture = File(app.cacheDir, "rollback-fixture.apk")
         ZipOutputStream(fixture.outputStream()).use { zip ->
             fun asset(name: String, data: ByteArray) {
@@ -40,8 +65,8 @@ class SelfHealRollbackIssue36Test {
                 zip.write(data)
                 zip.closeEntry()
             }
-            names.forEach { asset(it, emptyTar) }
-            asset("runtime.sha256", names.joinToString("\n") { "$digest  $it" }.toByteArray())
+            missing.forEach { asset(it, SOURCE_ONLY_PACKAGES.getValue(it)) }
+            asset(AssetHashVerifier.MANIFEST_ASSET, manifest.toByteArray())
         }
         val cookie = app.assets.javaClass.getMethod("addAssetPath", String::class.java)
             .invoke(app.assets, fixture.absolutePath) as Int

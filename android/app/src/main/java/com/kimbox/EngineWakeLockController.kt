@@ -2,7 +2,8 @@ package com.kimbox
 
 /**
  * 回调投递顺序上下文：由通知客户端在调用外部回调前写入当前线程（finally 恢复），
- * 控制器据此丢弃跨线程迟到的旧事件，且不需要客户端持锁调用外部回调。
+ * 控制器据此忽略跨线程迟到的旧状态快照；同一连接内仍活跃 ID 的迟到明确确认可安全补合并。
+ * 客户端因此不需要持锁调用外部回调。
  */
 internal object WakeCallbackContext {
     val sequence = ThreadLocal<Long?>()
@@ -131,14 +132,18 @@ class EngineWakeLockController(
     }
 
     fun onActiveTurnsChanged(ids: Set<String>) = synchronized(lock) {
-        if (closed || isStaleSeqLocked()) return@synchronized
+        if (closed) return@synchronized
+        val seq = WakeCallbackContext.sequence.get()
+        val ctxConfirmed = WakeCallbackContext.confirmedIds.get()
+        if (isStaleSeqLocked()) {
+            mergeLateConfirmedEvidenceLocked(seq, ctxConfirmed)
+            return@synchronized
+        }
         val hadActive = activeIds.isNotEmpty()
         val oldIds = activeIds
         activeIds = ids.toSet()
         confirmedIds = confirmedIds.intersect(activeIds)
 
-        val seq = WakeCallbackContext.sequence.get()
-        val ctxConfirmed = WakeCallbackContext.confirmedIds.get()
         if (wsConnected && (seq == null || seq >= lastConnSeq)) {
             if (ctxConfirmed != null) {
                 confirmedIds = confirmedIds + ctxConfirmed.filter { it in activeIds }
@@ -282,6 +287,25 @@ class EngineWakeLockController(
     }
 
     private fun hasUnconfirmedActive(): Boolean = activeIds.any { it !in confirmedIds }
+
+    /**
+     * 同一连接内，较新的无关会话回调可能带着空确认集合先到，使分页 REST 的明确确认被序号判旧。
+     * 此时只补合并仍存在于当前 activeIds 的确认集合，绝不回放迟到的 full active snapshot。
+     * 若该 ID 已被更新的 idle 事件移除，则不会复活；跨连接旧代证据也不得确认新连接。
+     */
+    private fun mergeLateConfirmedEvidenceLocked(seq: Long?, ctxConfirmed: Set<String>?) {
+        if (!wsConnected || seq == null || seq < lastConnSeq || ctxConfirmed.isNullOrEmpty()) return
+        val stillActive = ctxConfirmed.filterTo(LinkedHashSet()) { it in activeIds }
+        if (stillActive.isEmpty()) return
+        val merged = confirmedIds + stillActive
+        if (merged == confirmedIds) return
+        confirmedIds = merged
+        if (!hasUnconfirmedActive()) {
+            clearRevalidationLocked()
+            clearUnconfirmedCapLocked(markExhausted = false)
+        }
+        evaluateLocked()
+    }
 
     private fun evaluateLocked() {
         if (closed) {

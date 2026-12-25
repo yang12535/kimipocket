@@ -1108,6 +1108,7 @@ class WorkspaceTrustCompatTest {
         assertEquals(WorkspaceTrustCore.Outcome.DISABLED, report.outcome)
         assertEquals("revocation_cancelled", report.detail)
         assertEquals("在途取消后不得发出第二次 untrust POST", 1, gw.untrustPosts.size)
+        assertEquals("取消后不得继续发确认 GET", 0, gw.getTrustCalls)
         assertFalse(store.load().userOptOut)
         assertFalse(store.load().pendingRevocation)
     }
@@ -1213,7 +1214,47 @@ class WorkspaceTrustCompatTest {
         val gw = FakeGateway(mutableListOf(WorkspaceTrustCore.WorkspaceItem("replacement", root)))
         WorkspaceTrustCore.revokeWithPolicy({ gw }, root, store, maxAttempts = 1)
         assertTrue(store.load().pendingRevocation)
+        assertEquals("original", store.load().observedWorkspaceId)
         assertTrue(gw.untrustPosts.isEmpty())
+
+        val retryStore = WorkspaceTrustCore.InMemoryPolicyStore()
+        WorkspaceTrustCore.revokeWithPolicy(null, root, retryStore)
+        assertNull(retryStore.load().observedWorkspaceId)
+        val original = WorkspaceTrustCore.WorkspaceItem("original-discovered", root)
+        val replacement = WorkspaceTrustCore.WorkspaceItem("replacement-same-root", root)
+        val retryGw = FakeGateway(
+            mutableListOf(original), mutableMapOf(original.id to true), untrustThrows = true,
+        )
+        val first = WorkspaceTrustCore.revokeWithPolicy(
+            { retryGw }, root, retryStore, maxAttempts = 1, persistIntent = false,
+        )
+        assertEquals(WorkspaceTrustCore.Outcome.FAILED, first.outcome)
+        assertEquals(original.id, retryStore.load().observedWorkspaceId)
+        assertTrue(retryStore.load().pendingRevocation)
+
+        retryGw.items.clear()
+        retryGw.items.add(replacement)
+        retryGw.trust[replacement.id] = true
+        retryGw.untrustThrows = false
+        retryGw.untrustPosts.clear()
+        val blocked = WorkspaceTrustCore.revokeWithPolicy(
+            { retryGw }, root, retryStore, maxAttempts = 1, persistIntent = false,
+        )
+        assertEquals(WorkspaceTrustCore.Outcome.FAILED, blocked.outcome)
+        assertTrue(retryGw.untrustPosts.isEmpty())
+        assertEquals(true, retryGw.trust[replacement.id])
+        assertTrue(retryStore.load().pendingRevocation)
+
+        retryGw.items.clear()
+        retryGw.items.add(original)
+        retryGw.trust[original.id] = true
+        val recovered = WorkspaceTrustCore.revokeWithPolicy(
+            { retryGw }, root, retryStore, maxAttempts = 1, persistIntent = false,
+        )
+        assertEquals(WorkspaceTrustCore.Outcome.REVOKED, recovered.outcome)
+        assertEquals(listOf(original.id), retryGw.untrustPosts)
+        assertEquals(true, retryGw.trust[replacement.id])
+        assertFalse(retryStore.load().pendingRevocation)
     }
 
     @Test fun staleConfirmationCannotClearNewRevokeForSameDirectory() {

@@ -14,6 +14,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class TaskNotificationClientTest {
     private val servers = mutableListOf<MockWebServer>()
@@ -141,6 +142,49 @@ class TaskNotificationClientTest {
             Thread.sleep(25)
         }
         return cond()
+    }
+
+    private class ManualScheduler(private val clockMs: AtomicLong) : EngineWakeLockController.Scheduler {
+        private class Handle : EngineWakeLockController.ScheduledTask {
+            @Volatile var cancelled = false
+            override fun cancel() { cancelled = true }
+        }
+
+        private class Entry(
+            val dueAt: Long,
+            val order: Long,
+            val handle: Handle,
+            val action: () -> Unit,
+        )
+
+        private val entries = mutableListOf<Entry>()
+        private var nextOrder = 0L
+
+        override fun schedule(delayMs: Long, task: () -> Unit): EngineWakeLockController.ScheduledTask {
+            val handle = Handle()
+            synchronized(entries) {
+                entries.add(Entry(clockMs.get() + delayMs.coerceAtLeast(0L), nextOrder++, handle, task))
+            }
+            return handle
+        }
+
+        fun advanceBy(deltaMs: Long) {
+            val target = clockMs.get() + deltaMs
+            while (true) {
+                val due = synchronized(entries) {
+                    entries.removeAll { it.handle.cancelled }
+                    val next = entries.filter { it.dueAt <= target }
+                        .minWithOrNull(compareBy<Entry> { it.dueAt }.thenBy { it.order })
+                        ?: return@synchronized null
+                    entries.remove(next)
+                    next.handle.cancelled = true
+                    next
+                } ?: break
+                clockMs.set(due.dueAt)
+                due.action()
+            }
+            clockMs.set(target)
+        }
     }
 
     @Test fun payloadlessPingReceivesPongOverRealWebSocket() {
@@ -1012,19 +1056,19 @@ class TaskNotificationClientTest {
             """{"id":"sid_$i","activity":"$activity"}"""
         }
         h.restBodies.set(envelope("""{"items":[$rows],"total":$total}"""))
+        val clockMs = AtomicLong(1_000_000L)
+        val scheduler = ManualScheduler(clockMs)
         val ctl = EngineWakeLockController(
             object : EngineWakeLockController.WakeLockHandle {
                 @Volatile override var isHeld = false
                 override fun acquire(timeoutMs: Long) { isHeld = true }
                 override fun release() { isHeld = false }
             },
-            { System.nanoTime() / 1_000_000L },
-            object : EngineWakeLockController.Scheduler {
-                override fun schedule(delayMs: Long, task: () -> Unit): EngineWakeLockController.ScheduledTask {
-                    val job = timerExecutor.schedule({ task() }, delayMs, TimeUnit.MILLISECONDS)
-                    return EngineWakeLockController.ScheduledTask { job.cancel(false) }
-                }
-            },
+            { clockMs.get() },
+            scheduler,
+            turnGraceMs = 800L,
+            disconnectGraceMs = 800L,
+            revalidationGraceMs = 800L,
         )
         val applied = LinkedBlockingQueue<EngineWakeLockController.Snapshot>()
         val client = newClient(h,
@@ -1042,6 +1086,70 @@ class TaskNotificationClientTest {
             assertNotNull(h.serverSockets.poll(5, TimeUnit.SECONDS))
             val state = applied.poll(5, TimeUnit.SECONDS) ?: error("no snapshot after reconnect")
             assertTrue("$state", state.wsConnected && state.liveActiveHold && !state.revalidationHold)
+            scheduler.advanceBy(2_000L)
+            val afterGrace = ctl.snapshot()
+            assertTrue("100+$total page must keep live hold after reconnect grace expires, got $afterGrace",
+                afterGrace.wsConnected && afterGrace.liveActiveHold && afterGrace.isHolding)
+        } finally {
+            client.close()
+            ctl.close()
+        }
+    }
+
+    @Test fun reconnectPartialPageKeepsListedTurnLiveAndExpiresUnlistedOldTurn() {
+        val h = startHarness { object : WebSocketListener() {} }
+        val rows = (1..100).joinToString(",") { i ->
+            val activity = if (i == 1) "turn" else "idle"
+            """{"id":"sid_$i","activity":"$activity"}"""
+        }
+        h.restBodies.set(envelope("""{"items":[$rows],"total":101}"""))
+        val clockMs = AtomicLong(1_000_000L)
+        val scheduler = ManualScheduler(clockMs)
+        val ctl = EngineWakeLockController(
+            object : EngineWakeLockController.WakeLockHandle {
+                @Volatile override var isHeld = false
+                override fun acquire(timeoutMs: Long) { isHeld = true }
+                override fun release() { isHeld = false }
+            },
+            { clockMs.get() },
+            scheduler,
+            turnGraceMs = 800L,
+            disconnectGraceMs = 800L,
+            revalidationGraceMs = 800L,
+        )
+        val applied = LinkedBlockingQueue<EngineWakeLockController.Snapshot>()
+        val client = newClient(
+            h,
+            initialRetryMs = 40L,
+            onWsConnectionChanged = { if (it) ctl.onWsConnected() else ctl.onWsDisconnected() },
+            onActiveMainTurnsChanged = ctl::onActiveTurnsChanged,
+            onRestSnapshotApplied = { n, count ->
+                ctl.onRestSnapshotApplied(n, count)
+                applied.offer(ctl.snapshot())
+            },
+        )
+        try {
+            val first = h.serverSockets.poll(5, TimeUnit.SECONDS) ?: error("no first connection")
+            assertTrue(applied.poll(5, TimeUnit.SECONDS)?.liveActiveHold == true)
+            first.send(sessionFrame("sid_101", "turn"))
+            assertTrue("off-page old turn must enter active set before reconnect",
+                awaitTrue(3_000L) { ctl.snapshot().activeTurnCount == 2 && ctl.snapshot().liveActiveHold })
+
+            first.close(1000, "reconnect")
+            val second = h.serverSockets.poll(5, TimeUnit.SECONDS) ?: error("no reconnect")
+            val reconfirmed = applied.poll(5, TimeUnit.SECONDS) ?: error("no snapshot after reconnect")
+            assertTrue("$reconfirmed", reconfirmed.wsConnected && reconfirmed.liveActiveHold &&
+                reconfirmed.activeTurnCount == 2 && reconfirmed.revalidationHold)
+
+            scheduler.advanceBy(2_000L)
+            val afterGrace = ctl.snapshot()
+            assertTrue("listed sid_1 must keep live hold while off-page sid_101 expires, got $afterGrace",
+                afterGrace.liveActiveHold && afterGrace.isHolding && !afterGrace.revalidationHold)
+
+            second.send(sessionFrame("sid_1", "idle"))
+            assertTrue("unlisted sid_101 must not remain confirmed after reconnect grace",
+                awaitTrue(3_000L) { ctl.snapshot().activeTurnCount == 1 && !ctl.snapshot().isHolding })
+            assertFalse(ctl.snapshot().liveActiveHold)
         } finally {
             client.close()
             ctl.close()

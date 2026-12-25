@@ -306,8 +306,9 @@ class TaskNotificationClient(
             val snapshotSeq = GLOBAL_CALLBACK_SEQ.incrementAndGet()
             // 重连会清空控制器的确认集合。分页时即使成员没变，也要重发本页明确活跃的 ID，
             // 未出现在本页的旧成员继续受重连宽限约束。
-            val emit = changed || (total > items.length() && confirmedByRest.isNotEmpty())
-            return RestBatchApply(if (emit) activeMainTurnIds.toSet() else null, activeSeq, confirmedByRest, snapshotSeq)
+            val confirmedOnPage = confirmedByRest.toSet()
+            val emit = changed || (total > items.length() && confirmedOnPage.isNotEmpty())
+            return RestBatchApply(if (emit) activeMainTurnIds.toSet() else null, activeSeq, confirmedOnPage, snapshotSeq)
         }
     }
 

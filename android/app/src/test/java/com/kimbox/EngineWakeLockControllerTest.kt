@@ -477,6 +477,86 @@ class EngineWakeLockControllerTest {
         }
     }
 
+    @Test fun delayedCurrentConnectionRestConfirmationSurvivesNewerNonConfirmingCallback() {
+        try {
+            val r = Rig()
+            WakeCallbackContext.sequence.set(100L)
+            r.controller.onWsConnected()
+            WakeCallbackContext.sequence.set(101L)
+            WakeCallbackContext.confirmedIds.set(setOf("s1"))
+            r.controller.onActiveTurnsChanged(setOf("s1"))
+            assertTrue(r.controller.snapshot().liveActiveHold)
+
+            WakeCallbackContext.sequence.set(102L)
+            WakeCallbackContext.confirmedIds.remove()
+            r.controller.onWsDisconnected()
+            r.scheduler.advanceBy(5_000L)
+            WakeCallbackContext.sequence.set(103L)
+            r.controller.onWsConnected()
+            assertTrue(r.controller.snapshot().revalidationHold)
+            assertFalse(r.controller.snapshot().liveActiveHold)
+
+            // 旧连接代的确认即便迟到也不能确认重连后的未确认集合。
+            WakeCallbackContext.sequence.set(99L)
+            WakeCallbackContext.confirmedIds.set(setOf("s1"))
+            r.controller.onActiveTurnsChanged(setOf("s1"))
+            assertFalse(r.controller.snapshot().liveActiveHold)
+
+            // 本连接内更新的无关 idle 快照先到，携带原活跃集合但没有新增确认。
+            WakeCallbackContext.sequence.set(105L)
+            WakeCallbackContext.confirmedIds.set(emptySet())
+            r.controller.onActiveTurnsChanged(setOf("s1"))
+            assertFalse(r.controller.snapshot().liveActiveHold)
+
+            // 本页 REST 明确确认该仍活跃 ID，虽被 seq=105 超过，仍须补回确认而不覆盖 activeIds。
+            WakeCallbackContext.sequence.set(104L)
+            WakeCallbackContext.confirmedIds.set(setOf("s1"))
+            r.controller.onActiveTurnsChanged(setOf("s1"))
+            assertTrue("delayed same-connection REST confirmation must confirm still-active id",
+                r.controller.snapshot().liveActiveHold)
+            r.scheduler.advanceBy(60_000L)
+            assertTrue(r.handle.isHeld)
+        } finally {
+            WakeCallbackContext.sequence.remove()
+            WakeCallbackContext.confirmedIds.remove()
+        }
+    }
+
+    @Test fun delayedCurrentConnectionConfirmationCannotResurrectNewerIdleTurn() {
+        try {
+            val r = Rig()
+            WakeCallbackContext.sequence.set(100L)
+            r.controller.onWsConnected()
+            WakeCallbackContext.sequence.set(101L)
+            WakeCallbackContext.confirmedIds.set(setOf("s1"))
+            r.controller.onActiveTurnsChanged(setOf("s1"))
+            WakeCallbackContext.sequence.set(102L)
+            WakeCallbackContext.confirmedIds.remove()
+            r.controller.onWsDisconnected()
+            r.scheduler.advanceBy(5_000L)
+            WakeCallbackContext.sequence.set(103L)
+            r.controller.onWsConnected()
+            assertFalse(r.controller.snapshot().liveActiveHold)
+
+            WakeCallbackContext.sequence.set(105L)
+            WakeCallbackContext.confirmedIds.set(emptySet())
+            r.controller.onActiveTurnsChanged(emptySet())
+            assertFalse(r.controller.snapshot().liveActiveHold)
+            r.scheduler.advanceBy(45_000L)
+            assertFalse(r.handle.isHeld)
+
+            WakeCallbackContext.sequence.set(104L)
+            WakeCallbackContext.confirmedIds.set(setOf("s1"))
+            r.controller.onActiveTurnsChanged(setOf("s1"))
+            assertFalse("delayed REST confirmation must not resurrect an id removed by newer idle",
+                r.handle.isHeld)
+            assertEquals(0, r.controller.snapshot().activeTurnCount)
+        } finally {
+            WakeCallbackContext.sequence.remove()
+            WakeCallbackContext.confirmedIds.remove()
+        }
+    }
+
     @Test fun closeIsIdempotentAndTerminal() {
         val r = Rig()
         r.controller.onWsConnected()
