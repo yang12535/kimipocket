@@ -4,7 +4,7 @@
   "generatedAgainst": {
     "head": "56bf26f721ac427e8b425e1f97f9ff1802452f20",
     "branch": "release/0.5.5-spdev.3",
-    "note": "三次复审已修复未确认预算耗尽标记跨批次残留，并同步测试计数。当前基线 391 项（40 类），应用自有 280 项（33 类），兼容层 111 项（7 类）。baselineMeasured、profileMeta.measured* 和 verificationEvidence 保留上轮 376 项冻结矩阵的历史实测数据。",
+    "note": "0.5.5-spdev.6 新增运行时重解压差量环境备份、小红点迁移提示与种子持久环境约定测试（App 自有 +17 项、+3 个测试类）。当前基线 408 项（43 类），应用自有 297 项（36 类），兼容层 111 项（7 类）。baselineMeasured、profileMeta.measured* 和 verificationEvidence 保留上轮 376 项冻结矩阵的历史实测数据。",
     "baselineMeasured": {
       "testDebugUnitTest": "376 tests / 40 classes / 0 failures / 0 errors / 0 skipped (no -I / -P / --tests filter)",
       "lintDebug": "0 errors, 0 fatal, 16 warnings",
@@ -435,7 +435,7 @@
     },
     "remove_all_5_steps": {
       "expectedRemovedTests": 111,
-      "expectedTestsFormula": "N_base - 111 (= N_app = 280)",
+      "expectedTestsFormula": "N_base - 111 (= N_app = 297)",
       "tasks": ":app:testDebugUnitTest + :app:lintDebug",
       "alsoVerifyLintDebug": true,
       "measuredTests": 269,

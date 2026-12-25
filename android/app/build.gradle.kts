@@ -15,8 +15,8 @@ android {
         // targetSdk 压到 28：规避高版本 Android 对应用私有目录 exec 的限制
         // （与 Termux 同款策略；本应用只走侧载，不受 Play 的 targetSdk 要求约束）
         targetSdk = 28
-        versionCode = 16
-        versionName = "0.5.5-spdev.5"
+        versionCode = 17
+        versionName = "0.5.5-spdev.6"
     }
 
     aaptOptions {
@@ -116,6 +116,9 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verify
 // 单测核对 APK 内 runtime.sha256 与仓库 runtime/runtime.sha256 字节一致（显式路径，不依赖工作目录）
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     systemProperty("kimipocket.repoRuntimeManifest", rootProject.file("../runtime/runtime.sha256").absolutePath)
+    systemProperty("kimipocket.baselinePackagesAsset", rootProject.file("app/src/main/assets/baseline-packages.json").absolutePath)
+    systemProperty("kimipocket.runtimeBuildSnapshot", rootProject.file("../runtime/build-input-snapshot.json").absolutePath)
+    systemProperty("kimipocket.stagingHomeDir", rootProject.file("../runtime/staging-home").absolutePath)
 }
 
 // 上游兼容补丁独立放在 upstream-compat/，官方修复后按该目录 README 整目录拆除。

@@ -24,7 +24,7 @@ object RuntimeInstaller {
     // home/ 种子文件版本号：当种子内容变化时 +1，触发已装机型的覆盖更新（仅限用户未修改的文件）。
     // 覆盖决策唯一依据：磁盘文件哈希 ∈ KNOWN_SEED_HASHES（已知官方发布哈希集合）。
     // .seedhash 文件仅作诊断参考，不作为覆盖授权依据。
-    private const val SEED_VERSION = 8
+    private const val SEED_VERSION = 9
 
     /**
      * 已知官方种子哈希表：path → 该文件在所有历史发布版中的 SHA-256 集合。
@@ -32,6 +32,14 @@ object RuntimeInstaller {
      * 不在集合中 → 用户改过或来源不明，一律保留不覆盖。
      * 每次发布新种子内容时，把旧哈希和新哈希都保留在集合里。
      */
+    /** 种子文件清单（ensureAgentsMd 与 registerSeedHashes 共用，防新增种子漏登记哈希或漏补种） */
+    private val SEED_PATHS = listOf(
+        ".kimi-code/AGENTS.md",
+        ".kimi-code/skills/kimipocket-update/SKILL.md",
+        ".kimi-code/skills/memory-init/SKILL.md",
+        ".kimi-code/work-env.sh",
+    )
+
     private val KNOWN_SEED_HASHES: Map<String, Set<String>> = mapOf(
         ".kimi-code/AGENTS.md" to setOf(
             // v0.1.1（v0.1.0 尚无此文件）
@@ -42,6 +50,12 @@ object RuntimeInstaller {
             "d2c9c91025a6e2d161acb9626b7e5f22fff2106f6ff1566cbedf9ae6cf1b60a1",
             // v0.4.0-dev 后续（国产 ROM 通知限制与手动排查）
             "d31583448ddf5ddd0a5d97fa877979defec171d2c237f85868f83a9c522b80e2",
+            // v0.5.5-spdev.6（SEED_VERSION=9，新增安装环境持久保留约定）
+            "019beb702e0f5d777c1a2d52bdd62340a6c1cd8ace478d23ce32f119fc206014",
+        ),
+        ".kimi-code/work-env.sh" to setOf(
+            // v0.5.5-spdev.6（首发：配合 $HOME/path.json 的持久环境加载脚本）
+            "e64a0a70d01a0b753ad17fa442d438afd7337ad4e204b9fee2609190efd77e93",
         ),
         ".kimi-code/skills/memory-init/SKILL.md" to setOf(
             // v0.3.0（首发）
@@ -208,6 +222,37 @@ object RuntimeInstaller {
         // 只有完整旧树才作为可回滚备份（usr.backup-*）；不完整 usr 只隔离保留到 usr.partial-*，绝不当作旧环境恢复。
         val usrExistsAtSwap = pathExistsNoFollow(usr)
         val hasOldUsr = usrExistsAtSwap && isCompleteRuntimeTree(usr)
+
+        // 差量环境备份：只在存在完整旧环境时执行；写 filesDir/env-backups/（不进 cacheDir、不进 usr）。
+        // 备份异常只记 warning，绝不阻断运行时升级或自愈；若后续部署失败回滚旧 usr/，恢复替换前的 latest.json 小红点状态。
+        val previousLatestJson = RuntimeEnvBackup.snapshotLatestJson(ctx)
+        var envBackupCreated = false
+        if (hasOldUsr) {
+            val reason = if (forceReinstall && installed == RUNTIME_VERSION) "self_heal" else "runtime_upgrade"
+            val baseline = RuntimeEnvBackup.loadBaselinePackages(ctx)
+            val extraCount = try {
+                val st = File(usr, "var/lib/dpkg/status")
+                if (st.isFile) RuntimeEnvBackup.computeExtraPackages(
+                    RuntimeEnvBackup.parseInstalledPackages(st.readText()), baseline.keys
+                ).size else 0
+            } catch (_: Throwable) { 1 }
+            val notifyUser = reason == "runtime_upgrade" || extraCount > 0
+            try {
+                RuntimeEnvBackup.backupBeforeReplace(
+                    ctx = ctx,
+                    usrDir = usr,
+                    fromRuntimeVersion = installed,
+                    toRuntimeVersion = RUNTIME_VERSION,
+                    reason = reason,
+                    baselinePackages = baseline,
+                    markUnviewed = notifyUser,
+                )
+                envBackupCreated = true
+                android.util.Log.i("kimbox", "created delta environment backup before $reason (extraPackages=$extraCount)")
+            } catch (t: Throwable) {
+                android.util.Log.w("kimbox", "delta environment backup failed (non-fatal, continuing install)", t)
+            }
+        }
         var priorPartialQuarantine: File? = null
         val backupDir: File? = if (hasOldUsr) {
             val b = uniqueCacheTarget(ctx.cacheDir, "usr.backup-")
@@ -281,9 +326,11 @@ object RuntimeInstaller {
                 )
             }
             if (backupDir != null) {
+                if (envBackupCreated) RuntimeEnvBackup.restoreLatestJsonSnapshot(ctx, previousLatestJson)
                 android.util.Log.w("kimbox", "runtime install failed; restored previous usr/ tree", t)
                 throw IOException("运行环境部署失败，已恢复原运行环境：${t.message}", t)
             }
+            if (envBackupCreated) RuntimeEnvBackup.restoreLatestJsonSnapshot(ctx, previousLatestJson)
             val preservedPrior = priorPartialQuarantine?.takeIf { pathExistsNoFollow(it) }
             throw IOException(
                 if (preservedPrior != null) {
@@ -342,13 +389,9 @@ object RuntimeInstaller {
      */
     @Synchronized
     fun ensureAgentsMd(ctx: Context) {
-        // 读取/补种前同样校验一次 9KB 种子包（单次哈希覆盖下方 3 个种子条目读取，避免逐条目重复校验）
+        // 读取/补种前同样校验一次种子包（单次哈希覆盖全部种子条目读取，避免逐条目重复校验）
         AssetHashVerifier.verifyAsset(ctx, "kimihome.pkg")
-        val seeds = listOf(
-            ".kimi-code/AGENTS.md",
-            ".kimi-code/skills/kimipocket-update/SKILL.md",
-            ".kimi-code/skills/memory-init/SKILL.md",
-        )
+        val seeds = SEED_PATHS
 
         val versionFile = File(ctx.filesDir, "home/.kimi-code/.seed_version")
         val installedVersion = try {
@@ -430,11 +473,7 @@ object RuntimeInstaller {
      * 此时内容确定是官方种子，可安全登记。与 Fix #1 共用 KNOWN_SEED_HASHES 做缺哈希设备的识别迁移。
      */
     internal fun registerSeedHashes(ctx: Context) {
-        val seeds = listOf(
-            ".kimi-code/AGENTS.md",
-            ".kimi-code/skills/kimipocket-update/SKILL.md",
-            ".kimi-code/skills/memory-init/SKILL.md",
-        )
+        val seeds = SEED_PATHS
         for (name in seeds) {
             val target = File(ctx.filesDir, "home/$name")
             if (!target.isFile) continue
