@@ -244,7 +244,7 @@ EOF
   | issue #36 复审返修 `56bf26f7` | `56bf26f7` | 18 | +1 |
   | 当前源码修复基线 `C1`（`1bf43e5e`） | `1bf43e5e76e038e8144bea7076e14537ed1a7665` | 19 | +1（二轮复审修复与清单同步） |
 
-  发布 tag `v0.5.5-spdev.5`（annotated）指向 `C1` 之后的发布构建提交（即 `git rev-parse v0.5.5-spdev.5^{commit}` 解析出的 commit，其 `versionCode=16`、`versionName="0.5.5-spdev.5"`）；推送后远端分支 `github/release/0.5.5-spdev.3` 的 HEAD 与该 tag 指向同一发布构建提交。在 `C1` 之后只叠加了：版本号与发布自检脚本（`dd493f8`）、CI 工作流与 Maven Central 镜像源修复（`92c1a1d`、`03171a7`、`0d6afc0`、`7459cd5`）以及 `UpdateCachePolicyIssue36Test` 去除固定版本名硬编码断言，业务主源码 `.kt` 与 `C1` 零差异。**该预发布直接构建自分支 commit（tag 指向的发布构建提交），对应 PR #35 待合入**，绝不表述为“已合并 PR #35”。
+  发布 tag `v0.5.5-spdev.5`（annotated）指向 `C1` 之后的发布构建提交（即 `git rev-parse v0.5.5-spdev.5^{commit}` 解析出的 commit，其 `versionCode=16`、`versionName="0.5.5-spdev.5"`）；推送后远端分支 `github/release/0.5.5-spdev.3` 的 HEAD 与该 tag 指向同一发布构建提交。在 `C1` 之后叠加了：版本号与发布自检脚本（`dd493f8`）、CI 工作流与 Maven Central 镜像源修复（`92c1a1d`、`03171a7`、`0d6afc0`、`7459cd5`）、`UpdateCachePolicyIssue36Test` 去除固定版本名硬编码断言（`6d9dbf9`）、`726a00f`（本文溯源说明），以及 Codex 自动复审三次整改 `b4fae27`（修复 `EngineWakeLockController` 未确认预算耗尽标记在旧批次清空/新鲜确认/引擎进程退出后未复位的问题，补 4 项回归测试使单测基线由 387 变为 391，App 自有测试 280 项 + 兼容层 111 项；`expectedRemovedTests` 不变）。**该预发布直接构建自分支 commit（tag 指向的发布构建提交），对应 PR #35 待合入**，绝不表述为“已合并 PR #35”。
 
   2026-12-25 在线核实（`gh pr view` / `gh api`）的 stacked PR / Issue 拓扑：
 
