@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # push 与 pull_request 对同一分支用同一 group，避免同一代码并发跑两份触发 Maven Central 429
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -23,6 +24,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Install Android platform 35 and build-tools
         run: |
@@ -55,9 +57,4 @@ jobs:
         run: |
           cd android
           ./gradlew --no-daemon --max-workers=2 -Dkotlin.incremental=false \
-            :app:testDebugUnitTest
-
-      - name: Lint debug (0 errors gate)
-        run: |
-          cd android
-          ./gradlew --no-daemon --max-workers=2 :app:lintDebug
+            :app:testDebugUnitTest :app:lintDebug
