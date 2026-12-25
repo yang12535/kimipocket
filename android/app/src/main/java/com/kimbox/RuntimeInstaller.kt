@@ -54,6 +54,8 @@ object RuntimeInstaller {
             "019beb702e0f5d777c1a2d52bdd62340a6c1cd8ace478d23ce32f119fc206014",
             // v0.5.5-spdev.6（SEED_VERSION=9，正式版：订正 deb 钩子必须走 stdin 列表说明）
             "e1334e6c85bd973e8c9e9f34ae88aaf34dadc760c724513a0169d3444fe5a770",
+            // v0.5.5-spdev.6（SEED_VERSION=9，正式版：补充硬编码 libexec 辅助文件软链与真实冒烟测试）
+            "3b181893eff4e4f8baba4cf2c27c66f0f8969dc37a8d74307cac71321aa6b7dc",
         ),
         ".kimi-code/work-env.sh" to setOf(
             // v0.5.5-spdev.6（首发：配合 $HOME/path.json 的持久环境加载脚本）

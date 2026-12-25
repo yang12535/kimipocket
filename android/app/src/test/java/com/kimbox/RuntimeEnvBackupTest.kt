@@ -186,6 +186,7 @@ class RuntimeEnvBackupTest {
             assertTrue(prompt.contains("kimbox-deb-rewrite"))
             assertTrue("deb rewrite hook must be invoked via stdin pipe", prompt.contains("printf '%s\\n'") && prompt.contains("| \"\$PREFIX/libexec/kimbox-deb-rewrite\"") && prompt.contains("只从 stdin 读路径列表"))
             assertTrue(prompt.contains("path.json"))
+            assertTrue("prompt must warn about hardcoded libexec codec path (e.g. 7z.so) and real smoke test", prompt.contains("Codec Load Error") && prompt.contains("真实功能冒烟测试"))
             assertFalse(prompt.contains("@DOLLAR@") || prompt.contains("@ARCHIVE@") || prompt.contains("@REASON@"))
             for (tok in listOf("@FROMV@", "@TOV@", "@CREATED@", "@MANIFEST@", "@COUNT@", "@EXTRA@", "@CHANGED@")) assertFalse("unreplaced token $tok", prompt.contains(tok))
             assertTrue("literal shell variables rendered with $", prompt.contains("\$PREFIX") && prompt.contains("\$HOME/usr"))
