@@ -87,7 +87,8 @@ tasks.named("preBuild").configure { dependsOn(runtimePatches) }
 // Robolectric 单测统一 JVM 内存与 android-all 仓库；可选夹具/输出路径属性透传到测试 JVM
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     maxHeapSize = "1g"
-    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    // 与 settings.gradle.kts 一致走 Google 官方 Maven Central 镜像，规避共享 CI IP 直连 repo.maven.apache.org 触发限流
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     for (prop in listOf("kimipocket.wechat12.dir", "kimipocket.wechat12.outDir", "kimipocket.extraSamplesDir", "kimipocket.uiPreviewOutDir")) {
         System.getProperty(prop)?.let { systemProperty(prop, it) }
     }
