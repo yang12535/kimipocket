@@ -32,9 +32,25 @@ done
 find /data/data/com.termux/files/usr/lib/node_modules/@moonshot-ai \( -type f -o -type l \) >> "$LIST"
 echo "/data/data/com.termux/files/usr/bin/kimi" >> "$LIST"
 
-# 过滤噪声
-grep -v -e '^/data/data/com.termux/files/usr/var/lib/dpkg' \
-        -e '/share/man/' -e '/share/doc/' -e '/share/info/' "$LIST" > "$LIST.f" || true
+# 过滤噪声：剔除 man/info、dpkg 库目录，以及 /share/doc/ 下的大体积 html/changelog 文档；
+# 但保留各包 copyright（含 copyright.N 形式的完整许可证全文）、LICENSE/COPYING/NOTICE
+# 及 LICENSES/ 目录内容，避免重打包运行时丢失 55+ 个 deb 的许可文件（issue #36 P2-6）。
+# BEGIN RUNTIME-DOC-FILTER
+awk '
+BEGIN { pfx = "/data/data/com.termux/files/usr/" }
+index($0, pfx "var/lib/dpkg") == 1 { next }
+index($0, pfx "share/man/") == 1 || index($0, pfx "share/info/") == 1 { next }
+index($0, pfx "share/doc/") == 1 {
+    rel = substr($0, length(pfx "share/doc/") + 1)
+    n = split(rel, parts, "/")
+    base = parts[n]
+    is_lic_dir = (index(rel, "/LICENSES/") > 0 || index(rel, "/licenses/") > 0)
+    is_lic_name = (base ~ /^copyright(\..+)?$/ || toupper(base) ~ /^(LICENSE|LICENCE|COPYING|NOTICE)([._-].*)?$/)
+    if (!is_lic_dir && !is_lic_name) next
+}
+{ print }
+' "$LIST" > "$LIST.f"
+# END RUNTIME-DOC-FILTER
 mv "$LIST.f" "$LIST"
 
 # 同时导出 dpkg 元数据（PC 侧 merge-phone-dpkg-info.sh 的输入）：

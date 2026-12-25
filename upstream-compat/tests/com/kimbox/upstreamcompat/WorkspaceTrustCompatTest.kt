@@ -3,9 +3,10 @@ package com.kimbox.upstreamcompat
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 class WorkspaceTrustCompatTest {
-    private class FakeGateway(
+    private open class FakeGateway(
         val items: MutableList<WorkspaceTrustCore.WorkspaceItem> = mutableListOf(),
         val trust: MutableMap<String, Boolean> = mutableMapOf(),
         val defaultTrustOnCreate: Boolean = false,
@@ -285,5 +286,360 @@ class WorkspaceTrustCompatTest {
                 if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
             }
         }
+    }
+
+    private class FakeClock {
+        var nowNs = 0L
+        val nanoClock: () -> Long = { nowNs }
+        val sleeper: (Long) -> Unit = { ms -> nowNs += ms * 1_000_000L }
+    }
+
+    @Test fun policyFirstAutoTrustSetsObservedRootAndOneShotNoticeState() {
+        val gw = FakeGateway()
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val clock = FakeClock()
+        val first = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper)
+        assertEquals(WorkspaceTrustCore.Outcome.TRUSTED_WROTE, first.outcome)
+        assertTrue(first.trusted && first.wroteTrust && first.firstAutoTrust)
+        val s1 = store.load()
+        assertTrue(s1.everAutoTrusted)
+        assertEquals(root, s1.observedRoot)
+        assertTrue(s1.pendingFirstTrustNotice)
+        assertEquals("trusted_wrote", s1.lastOutcome)
+
+        // 模拟 UI 消费掉一次性提示后再启动：只读信任、不再弹首次提示、不重复 POST trust。
+        store.update { it.copy(pendingFirstTrustNotice = false) }
+        val second = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper)
+        assertEquals(WorkspaceTrustCore.Outcome.TRUSTED_EXISTING, second.outcome)
+        assertTrue(second.trusted && !second.wroteTrust && !second.firstAutoTrust)
+        assertFalse(store.load().pendingFirstTrustNotice)
+        assertEquals(1, gw.trustPosts.size)
+    }
+
+    @Test fun externalRevocationAfterAutoTrustPersistsOptOutAndNeverSilentlyReTrusts() {
+        val gw = FakeGateway()
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val clock = FakeClock()
+        val r1 = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper)
+        assertTrue(r1.trusted)
+        assertEquals(1, gw.trustPosts.size)
+
+        // 用户通过上游 POST /untrust（删除信任记录）或删除 workspace-trust 文件撤销信任，服务端 trusted 变回 false。
+        val wsId = gw.items.first().id
+        gw.trust[wsId] = false
+        val r2 = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper)
+        assertEquals(WorkspaceTrustCore.Outcome.OPTED_OUT, r2.outcome)
+        assertFalse(r2.trusted)
+        assertTrue(store.load().userOptOut)
+        assertEquals("opted_out", store.load().lastOutcome)
+        assertEquals("external_untrust_detected", r2.detail)
+        assertEquals(1, gw.trustPosts.size)
+
+        // 后续多次重启（含崩溃自愈重启）均直接走内存/prefs 开关短路，0 次新增网关请求，绝不重新信任。
+        val callsBefore = gw.listCalls
+        repeat(3) {
+            val r = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper)
+            assertEquals(WorkspaceTrustCore.Outcome.OPTED_OUT, r.outcome)
+            assertFalse(r.trusted)
+        }
+        assertEquals(callsBefore, gw.listCalls)
+        assertEquals(1, gw.trustPosts.size)
+        assertFalse(gw.getTrust(wsId))
+        // 引擎进程与 UI 发布不依赖信任成功：预算/撤销只返回 false，不阻塞 engineUiReady。
+        assertTrue(WorkspaceTrustCore.shouldPublishEngineUi(true, false, true, true))
+    }
+
+    @Test fun manualReEnableClearsOptOutAndTrustsImmediatelyWithoutRepeatingFirstNotice() {
+        val gw = FakeGateway()
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        // 先真实跑一轮首次自动信任（写入 observedRoot 与 everAutoTrusted），再由外部撤销进入 userOptOut=true。
+        WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        gw.trust[gw.items.first().id] = false
+        WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertTrue(store.load().userOptOut)
+        assertEquals(root, store.load().observedRoot)
+        store.update { it.copy(pendingFirstTrustNotice = false) }
+        val blocked = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.OPTED_OUT, blocked.outcome)
+        assertEquals(1, gw.trustPosts.size)
+
+        // 手动恢复路径：setAutoTrustEnabled(true) 共享同一 reEnableState 变换（重置基线并清撤销）。
+        store.update(WorkspaceTrustCore::reEnableState)
+        assertFalse(store.load().userOptOut)
+        assertNull(store.load().observedRoot)
+        val restored = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.TRUSTED_WROTE, restored.outcome)
+        assertTrue(restored.trusted)
+        assertFalse(restored.firstAutoTrust)
+        assertFalse(store.load().pendingFirstTrustNotice)
+        assertEquals(2, gw.trustPosts.size)
+        assertFalse(store.load().userOptOut)
+    }
+
+    @Test fun preferenceDisabledSkipsAllGatewayCallsAndDoesNotMarkOptOut() {
+        val gw = FakeGateway()
+        val store = WorkspaceTrustCore.InMemoryPolicyStore(WorkspaceTrustCore.PolicyState(autoTrustEnabled = false))
+        val report = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, report.outcome)
+        assertFalse(report.trusted)
+        assertEquals(0, gw.listCalls)
+        assertEquals(0, gw.createCalls)
+        assertEquals(0, gw.getTrustCalls)
+        assertTrue(gw.trustPosts.isEmpty())
+        assertFalse(store.load().userOptOut)
+        assertEquals("disabled", store.load().lastOutcome)
+    }
+
+    @Test fun preferenceDisabledMidRunBeforeTrustPostIsHonored() {
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val gw = object : FakeGateway() {
+            override fun listWorkspaces(): List<WorkspaceTrustCore.WorkspaceItem> {
+                val list = super.listWorkspaces()
+                store.update { it.copy(autoTrustEnabled = false) }
+                return list
+            }
+        }
+        val report = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.DISABLED, report.outcome)
+        assertTrue(gw.trustPosts.isEmpty())
+        assertFalse(store.load().userOptOut)
+    }
+
+    @Test fun concurrentUntrustDuringEnsurePreventsTrustPostEvenIfOptOutArrivesAfterGetTrust() {
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val gw = object : FakeGateway() {
+            override fun getTrust(workspaceId: String): Boolean {
+                val value = super.getTrust(workspaceId)
+                // 模拟并发 untrustDefaultWorkspace：在 getTrust 返回 false 后、POST trust 前落盘 userOptOut=true。
+                store.update { it.copy(userOptOut = true, everAutoTrusted = true, observedRoot = root) }
+                return value
+            }
+        }
+        val report = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.OPTED_OUT, report.outcome)
+        assertTrue(gw.trustPosts.isEmpty())
+        assertTrue(store.load().userOptOut)
+    }
+
+    @Test fun trustPostFailureOrHttpExceptionNeverMarksOptOutAndAllowsLaterRetry() {
+        val gw = FakeGateway(trustWriteWorks = false)
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val clock = FakeClock()
+        val failed = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper)
+        assertFalse(failed.trusted)
+        assertEquals(WorkspaceTrustCore.Outcome.FAILED, failed.outcome)
+        assertEquals(3, failed.attempts)
+        assertEquals(3, gw.trustPosts.size)
+        assertFalse(store.load().userOptOut)
+        assertFalse(store.load().everAutoTrusted)
+        assertNull(store.load().observedRoot)
+
+        // 下一次启动网络恢复后可正常自动信任，并触发首次提示。
+        gw.trustWriteWorks = true
+        val recovered = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper)
+        assertTrue(recovered.trusted)
+        assertTrue(recovered.firstAutoTrust)
+        assertFalse(store.load().userOptOut)
+    }
+
+    @Test fun transientTrustPostIoExceptionsRetryBoundedAndSucceedWithoutFalseOptOut() {
+        var trustAttempts = 0
+        val delegate = FakeGateway()
+        val gw = object : WorkspaceTrustCore.Gateway {
+            override fun listWorkspaces() = delegate.listWorkspaces()
+            override fun createWorkspace(dirPath: String, name: String, idempotencyKey: String) =
+                delegate.createWorkspace(dirPath, name, idempotencyKey)
+            override fun getTrust(workspaceId: String) = delegate.getTrust(workspaceId)
+            override fun trustWorkspace(workspaceId: String): Boolean {
+                trustAttempts++
+                if (trustAttempts < 3) throw IOException("HTTP 500 transient")
+                return delegate.trustWorkspace(workspaceId)
+            }
+        }
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val clock = FakeClock()
+        val report = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store, nanoClock = clock.nanoClock, sleeper = clock.sleeper)
+        assertEquals(WorkspaceTrustCore.Outcome.TRUSTED_WROTE, report.outcome)
+        assertEquals(3, report.attempts)
+        assertEquals(3, trustAttempts)
+        assertFalse(store.load().userOptOut)
+    }
+
+    @Test fun alreadyTrustedOnFirstObservationIsAdoptedWithoutNoticeAndLaterRevocationIsCaught() {
+        val existingId = "wm_33333333-3333-4333-8333-333333333333"
+        val gw = FakeGateway(
+            items = mutableListOf(WorkspaceTrustCore.WorkspaceItem(existingId, root)),
+            trust = mutableMapOf(existingId to true),
+        )
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val r1 = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.TRUSTED_EXISTING, r1.outcome)
+        assertTrue(r1.trusted && !r1.wroteTrust)
+        assertEquals(root, store.load().observedRoot)
+        assertFalse(store.load().pendingFirstTrustNotice)
+        assertTrue(gw.trustPosts.isEmpty())
+
+        gw.trust[existingId] = false
+        val r2 = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.OPTED_OUT, r2.outcome)
+        assertTrue(store.load().userOptOut)
+        assertTrue(gw.trustPosts.isEmpty())
+    }
+
+    @Test fun differentObservedRootDoesNotFalsePositiveRevocationOnStorageFallbackSwitch() {
+        val externalRoot = "/storage/emulated/0/Android/data/com.kimbox/files/workspace"
+        val store = WorkspaceTrustCore.InMemoryPolicyStore(
+            WorkspaceTrustCore.PolicyState(everAutoTrusted = true, observedRoot = externalRoot),
+        )
+        val gw = FakeGateway()
+        val report = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertEquals(WorkspaceTrustCore.Outcome.TRUSTED_WROTE, report.outcome)
+        assertTrue(report.trusted)
+        assertFalse(store.load().userOptOut)
+        assertEquals(root, store.load().observedRoot)
+        assertEquals(1, gw.trustPosts.size)
+    }
+
+    @Test fun policyRunNeverTouchesUnrelatedDirectories() {
+        val otherId = "wm_44444444-4444-4444-8444-444444444444"
+        val gw = FakeGateway(
+            items = mutableListOf(WorkspaceTrustCore.WorkspaceItem(otherId, "/sdcard/Download/other")),
+            trust = mutableMapOf(otherId to false),
+        )
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val report = WorkspaceTrustCore.ensureWithPolicy({ gw }, root, store)
+        assertTrue(report.trusted)
+        assertEquals(1, gw.trustPosts.size)
+        assertFalse(gw.getTrust(otherId))
+        assertEquals(listOf(root, "/sdcard/Download/other"), gw.items.map { it.dirPath }.sortedBy { it != root })
+    }
+
+    @Test fun budgetExhaustionAbortsRetriesAndNeverKillsOrBlocksLiveEngineProcess() {
+        val engineProcess = ProcessBuilder("sleep", "30").start()
+        try {
+            var fakeNow = 0L
+            var factoryCalls = 0
+            val budgetNs = 800_000_000L
+            val store = WorkspaceTrustCore.InMemoryPolicyStore()
+            val report = WorkspaceTrustCore.ensureWithPolicy(
+                gatewayFactory = {
+                    factoryCalls++
+                    object : WorkspaceTrustCore.Gateway {
+                        var listCalls = 0
+                        override fun listWorkspaces(): List<WorkspaceTrustCore.WorkspaceItem> {
+                            listCalls++
+                            // 与 HttpGateway 一致：单次阻塞 readTimeout 按剩余预算封顶
+                            val stepMs = minOf(300L, (budgetNs - fakeNow) / 1_000_000L).coerceAtLeast(0L)
+                            fakeNow += stepMs * 1_000_000L
+                            throw IOException("simulated slow upstream")
+                        }
+                        override fun createWorkspace(dirPath: String, name: String, idempotencyKey: String) =
+                            throw AssertionError("must not create after list failure")
+                        override fun getTrust(workspaceId: String) = throw AssertionError("unexpected")
+                        override fun trustWorkspace(workspaceId: String) = throw AssertionError("unexpected trust POST")
+                    }
+                },
+                rawDirPath = root,
+                store = store,
+                isEngineAlive = { engineProcess.isAlive },
+                budgetMs = 800L,
+                maxAttempts = 3,
+                nanoClock = { fakeNow },
+                sleeper = { ms -> fakeNow += ms * 1_000_000L },
+            )
+            assertFalse(report.trusted)
+            assertEquals(WorkspaceTrustCore.Outcome.BUDGET_EXHAUSTED, report.outcome)
+            assertTrue("budget overrun: ${report.durationMs}", report.durationMs <= 800L)
+            assertEquals(800L, report.durationMs)
+            assertEquals(1, factoryCalls)
+            assertTrue(report.attempts in 1..2)
+            assertFalse(store.load().userOptOut)
+            assertTrue("engine process must still be alive", engineProcess.isAlive)
+            assertTrue(WorkspaceTrustCore.shouldPublishEngineUi(true, false, true, engineProcess.isAlive))
+        } finally {
+            engineProcess.destroy()
+            if (!engineProcess.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) engineProcess.destroyForcibly()
+        }
+    }
+
+    @Test fun budgetExhaustedDuringBackoffDoesNotStartNewAttempt() {
+        val clock = FakeClock()
+        var listCalls = 0
+        val gw = object : WorkspaceTrustCore.Gateway {
+            override fun listWorkspaces(): List<WorkspaceTrustCore.WorkspaceItem> {
+                listCalls++
+                clock.nowNs += 10_000_000L
+                throw IOException("fail fast")
+            }
+            override fun createWorkspace(dirPath: String, name: String, idempotencyKey: String) =
+                throw AssertionError("unexpected create")
+            override fun getTrust(workspaceId: String) = false
+            override fun trustWorkspace(workspaceId: String) = true
+        }
+        val store = WorkspaceTrustCore.InMemoryPolicyStore()
+        val report = WorkspaceTrustCore.ensureWithPolicy(
+            { gw }, root, store, budgetMs = 500L, nanoClock = clock.nanoClock, sleeper = clock.sleeper,
+        )
+        assertEquals(WorkspaceTrustCore.Outcome.BUDGET_EXHAUSTED, report.outcome)
+        assertEquals(2, listCalls)
+        assertEquals(2, report.attempts)
+        assertEquals(500L, report.durationMs)
+    }
+
+    @Test fun engineDeathDuringBackoffStopsWithinOneHundredMsSlice() {
+        val clock = FakeClock()
+        val alive = AtomicBoolean(true)
+        var listCalls = 0
+        val gw = object : WorkspaceTrustCore.Gateway {
+            override fun listWorkspaces(): List<WorkspaceTrustCore.WorkspaceItem> {
+                listCalls++
+                throw IOException("engine http error")
+            }
+            override fun createWorkspace(dirPath: String, name: String, idempotencyKey: String) =
+                throw AssertionError("unexpected create")
+            override fun getTrust(workspaceId: String) = false
+            override fun trustWorkspace(workspaceId: String) = throw AssertionError("unexpected trust POST")
+        }
+        val sleeper: (Long) -> Unit = { ms ->
+            Thread.sleep(1) // 真实极短睡眠验证可中断退避路径，不靠长 sleep
+            clock.nowNs += ms * 1_000_000L
+            if (clock.nowNs >= 100_000_000L) alive.set(false)
+        }
+        val report = WorkspaceTrustCore.ensureWithPolicy(
+            { gw }, root, WorkspaceTrustCore.InMemoryPolicyStore(),
+            isEngineAlive = { alive.get() }, sleeper = sleeper, nanoClock = clock.nanoClock,
+        )
+        assertEquals(WorkspaceTrustCore.Outcome.ENGINE_INACTIVE, report.outcome)
+        assertEquals(1, listCalls)
+        assertTrue(report.durationMs <= 200L)
+    }
+
+    @Test fun throwingEnginePredicateAndInvalidInputsNeverInstantiateGateway() {
+        var factoryCalls = 0
+        val throwing = WorkspaceTrustCore.ensureWithPolicy(
+            { factoryCalls++; FakeGateway() },
+            root,
+            WorkspaceTrustCore.InMemoryPolicyStore(),
+            isEngineAlive = { throw IllegalStateException("predicate boom") },
+        )
+        assertEquals(WorkspaceTrustCore.Outcome.ENGINE_INACTIVE, throwing.outcome)
+
+        for (badPath in listOf("/", "//", "///", "", "   ", "relative/workspace")) {
+            val r = WorkspaceTrustCore.ensureWithPolicy(
+                { factoryCalls++; FakeGateway() },
+                badPath,
+                WorkspaceTrustCore.InMemoryPolicyStore(),
+            )
+            assertFalse(r.trusted)
+            assertEquals(0, r.attempts)
+        }
+        val zeroBudget = WorkspaceTrustCore.ensureWithPolicy(
+            { factoryCalls++; FakeGateway() },
+            root,
+            WorkspaceTrustCore.InMemoryPolicyStore(),
+            budgetMs = 0L,
+        )
+        assertEquals(WorkspaceTrustCore.Outcome.BUDGET_EXHAUSTED, zeroBudget.outcome)
+        assertEquals(0, factoryCalls)
     }
 }

@@ -3,6 +3,7 @@ package com.kimbox
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.FileAlreadyExistsException
@@ -11,6 +12,14 @@ import java.nio.file.LinkOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
 import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /** 用户取消导入，或页面销毁时中断；调用方据此回滚本批已保存的文件。 */
 internal class StagingCancelledException : IOException("已取消")
@@ -20,6 +29,17 @@ internal class StagingNoSpaceException : IOException("存储空间不足")
 
 /** 文件或中转站总量达到上限；不能用来源自报的 SIZE 代替这个运行时限制。 */
 internal class StagingTooLargeException(val limit: Long) : IOException("文件超过中转站上限")
+
+/** 外部 Provider 的 query/open/read 超过有界时间未响应。 */
+internal class StagingTimeoutException(message: String = "来源响应超时") : IOException(message)
+
+internal data class StagingTimeouts(
+    val queryMs: Long = 5_000L,
+    val getTypeMs: Long = 3_000L,
+    val openMs: Long = 15_000L,
+    val readStallMs: Long = 20_000L,
+    val pollMs: Long = 50L,
+)
 
 internal class StagingClearResult(
     val deleted: Int,
@@ -33,6 +53,115 @@ internal data class StagingCopyLimits(
     val totalRemainingBytes: Long = StagingFiles.MAX_TOTAL_BYTES,
     val minFreeReserve: Long = StagingFiles.MIN_FREE_RESERVE,
 )
+
+/**
+ * 外部 ContentProvider 阻塞调用的有界执行器。
+ * - 超时或取消立即放弃等待并回调关流，不让卡死的 worker 拖住调用线程。
+ * - 每个 worker 只有在任务体真正退出时才归还信号量许可：永久忽略中断/close 的卡死线程数
+ *   有硬上限（[maxConcurrent]），但不会挤占后续正常分享——后续任务直接在空闲许可上开新线程跑。
+ */
+internal class StagingIoRunner(private val maxConcurrent: Int = 4) {
+    private val permits = Semaphore(maxConcurrent)
+    private val closePermits = Semaphore(2)
+
+    /** 关闭动作放到独立守护线程做，避免 Provider 的 close() 自身卡死 fsync/落位/取消；并发关流数有上限。 */
+    fun closeAsync(input: InputStream?) {
+        if (input == null || !closePermits.tryAcquire()) return
+        Thread({
+            try {
+                input.close()
+            } catch (_: Exception) {
+            } finally {
+                closePermits.release()
+            }
+        }, "staging-stream-close").apply { isDaemon = true }.start()
+    }
+
+    /** 给 copyAtomically 用的流：它的 close() 只触发幂等异步关闭，绝不内联阻塞。 */
+    fun nonBlockingCloseStream(input: InputStream, closed: AtomicBoolean): InputStream =
+        object : FilterInputStream(input) {
+            override fun close() {
+                if (closed.compareAndSet(false, true)) closeAsync(input)
+            }
+        }
+
+    /**
+     * 在受控 worker 上执行 [block] 并等待结果。
+     * [stallBased] 为 true 时按「距上次 tick 的空闲时长」判超时（适合大文件慢速但在持续传输的 read），
+     * 否则按任务总时长判超时（适合 query/open/getType）。取消与超时都会调用一次 [onAbort]。
+     */
+    fun <T> call(
+        timeoutMs: Long,
+        pollMs: Long = 50L,
+        stallBased: Boolean = false,
+        isCancelled: () -> Boolean,
+        onAbort: () -> Unit = {},
+        block: (tick: () -> Unit) -> T,
+    ): T {
+        if (isCancelled()) throw StagingCancelledException()
+        if (!permits.tryAcquire()) throw StagingTimeoutException("来源并发请求过多")
+        val startNs = System.nanoTime()
+        val lastActivity = AtomicLong(startNs)
+        val future = FutureTask(Callable<T> {
+            try {
+                block { lastActivity.set(System.nanoTime()) }
+            } finally {
+                permits.release()
+            }
+        })
+        val worker = Thread(future, "staging-provider-io").apply { isDaemon = true }
+        try {
+            worker.start()
+        } catch (t: Throwable) {
+            permits.release()
+            throw t
+        }
+        val timeoutNs = timeoutMs.coerceAtLeast(1L) * 1_000_000L
+        val waitMs = pollMs.coerceIn(5L, 200L)
+        var aborted = false
+        fun abort() {
+            if (aborted) return
+            aborted = true
+            future.cancel(true)
+            try { onAbort() } catch (_: Exception) { }
+        }
+        try {
+            while (true) {
+                if (isCancelled()) {
+                    abort()
+                    throw StagingCancelledException()
+                }
+                try {
+                    val value = future.get(waitMs, TimeUnit.MILLISECONDS)
+                    if (isCancelled()) {
+                        abort()
+                        throw StagingCancelledException()
+                    }
+                    return value
+                } catch (_: TimeoutException) {
+                    val now = System.nanoTime()
+                    val expired = if (stallBased) now - lastActivity.get() >= timeoutNs
+                    else now - startNs >= timeoutNs
+                    if (expired) {
+                        abort()
+                        throw StagingTimeoutException("来源响应超时")
+                    }
+                }
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            abort()
+            throw StagingCancelledException()
+        } catch (e: ExecutionException) {
+            val cause = e.cause
+            if (cause is StagingCancelledException) throw cause
+            if (cause is IOException) throw cause
+            if (cause is RuntimeException) throw cause
+            if (cause is Error) throw cause
+            throw IOException("来源读取失败", cause)
+        }
+    }
+}
 
 /** 确认框展示时的不可变元数据；File 本身只是路径，不能把 File.length() 当作历史快照。 */
 internal data class StagingFileSnapshot(
@@ -58,7 +187,7 @@ internal object StagingFiles {
     const val PART_PREFIX = ".part-"
     const val PENDING_PREFIX = ".pending-"
     private const val PART_SUFFIX = ".tmp"
-    private const val STALE_PART_MS = 24L * 60 * 60 * 1000
+    internal const val STALE_PART_MS = 24L * 60 * 60 * 1000
     private const val MAX_NAME_BYTES = 180
     private const val COPY_BUFFER = 64 * 1024
     private const val MAX_NAME_ATTEMPTS = 100_000
@@ -182,20 +311,48 @@ internal object StagingFiles {
         return StagingClearResult(deleted, bytes, failed, skippedDirectories)
     }
 
-    fun purgeStaleParts(dir: File, now: Long = System.currentTimeMillis(), maxAgeMs: Long = STALE_PART_MS) {
-        if (!isRealDirectory(dir)) return
-        for (entry in dir.listFiles() ?: return) {
-            val temporary = (entry.name.startsWith(PART_PREFIX) || entry.name.startsWith(PENDING_PREFIX)) &&
-                entry.name.endsWith(PART_SUFFIX)
-            if (!temporary) continue
+    private fun isTemporaryPartName(name: String): Boolean =
+        (name.startsWith(PART_PREFIX) || name.startsWith(PENDING_PREFIX)) && name.endsWith(PART_SUFFIX)
+
+    private fun listTemporaryParts(dir: File): List<File> {
+        if (!isRealDirectory(dir)) return emptyList()
+        return dir.listFiles()?.filter { entry ->
+            isTemporaryPartName(entry.name) && try {
+                Files.isRegularFile(entry.toPath(), LinkOption.NOFOLLOW_LINKS)
+            } catch (_: Exception) {
+                false
+            }
+        } ?: emptyList()
+    }
+
+    /**
+     * 统计未公开文件占用的磁盘字节：可见文件 + 隐藏 `.part` + 隐藏 `.pending`。
+     * [excludeBatchId] 用于配额循环时仅排除本批另由调用方累加的 `.pending` 前缀，避免重复计算；
+     * 本批仍在写的 `.part` 也计入占用。
+     */
+    fun occupiedBytes(dir: File, excludeBatchId: String? = null): Long {
+        if (!isRealDirectory(dir)) return 0L
+        val excludedPending = excludeBatchId?.let { "$PENDING_PREFIX$it-" }
+        var bytes = 0L
+        for (file in listManagedFiles(dir)) bytes += file.length()
+        for (file in listTemporaryParts(dir)) {
+            if (excludedPending != null && file.name.startsWith(excludedPending)) continue
+            bytes += file.length()
+        }
+        return bytes
+    }
+
+    fun purgeStaleParts(dir: File, now: Long = System.currentTimeMillis(), maxAgeMs: Long = STALE_PART_MS): Int {
+        if (!isRealDirectory(dir)) return 0
+        var deleted = 0
+        for (entry in listTemporaryParts(dir)) {
             try {
-                if (Files.isRegularFile(entry.toPath(), LinkOption.NOFOLLOW_LINKS) &&
-                    entry.lastModified() < now - maxAgeMs
-                ) entry.delete()
+                if (entry.lastModified() < now - maxAgeMs && entry.delete()) deleted++
             } catch (_: Exception) {
                 // 隐藏临时文件清理失败不影响导入，也不会被列表或上传选中。
             }
         }
+        return deleted
     }
 
     /** 按批次删除隐藏文件；可重复调用，用来兜底来源流永久阻塞时的取消清理。 */

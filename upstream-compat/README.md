@@ -10,29 +10,45 @@
 
 ```text
 upstream-compat/
-├── README.md                         # 本文件：总览、拆除条件、精确拆除步骤
+├── README.md                         # 本文件：总览、拆除条件、精确手工拆除步骤与自动化拆除说明
+├── manifest.json                     # 机读清单：文件归属、原生/根 README 挂点锚点、8 个拆除 profile 的精确操作
+├── WORKSPACE-TRUST.md                # 问题 5（默认工作区登记、自动信任与撤销恢复）根因、契约与安全边界
 ├── KEYBOARD-SWIPE.md                 # 问题 1（键盘滑光标）根因、边界与真机验收清单
 ├── DESKTOP-SETTINGS.md               # 问题 3（官方完整设置）桥接细节与验证记录
-├── WORKSPACE-TRUST.md                # 问题 5（默认工作区登记与目录信任）根因、契约与安全边界
 ├── android/com/kimbox/upstreamcompat/
-│   ├── UpstreamCompat.kt             # 统一入口（原生层只调这一个对象）
+│   ├── UpstreamCompat.kt             # 统一门面（原生层只调这一个对象；问题 5 方法亦透传到这里）
 │   ├── KeyboardSwipeCompat.kt        # 问题 1：加载并注入键盘护栏 JS
 │   ├── DeviceRoute.kt                # 问题 2：本地假 /devices/<id> 与官方 RC 链接分类（纯 Kotlin）
 │   ├── DeviceSwitchCompat.kt         # 问题 2：校验在线态后打开 RemoteControlActivity
 │   ├── DesktopSettingsCompat.kt      # 问题 3：打开官方 SettingsDialog / 防双开守卫 / 返回键分支
-│   └── WorkspaceTrustCompat.kt       # 问题 5：纯 Kotlin 决策核心 + 官方 REST 登记/信任默认工作区
+│   └── WorkspaceTrustCompat.kt       # 问题 5：纯 Kotlin 决策核心（WorkspaceTrustCore）+ 官方 REST 网关 + SharedPreferences 策略存储
 ├── assets/upstream-compat/
 │   ├── composer-arrow-guard.js       # 问题 1：ProseMirror 水平方向键护栏
 │   ├── desktop-settings-open.js      # 问题 3：通过 Symbol('internal-page') 导航器打开设置
 │   ├── desktop-settings-guard.js     # 问题 3：设置弹层可见时拦截 Ctrl+, 防双弹层
 │   └── desktop-settings-back.js      # 问题 3：返回键优先关子确认框/走官方 requestClose()
 └── tests/
+    ├── verify_manifest.py            # manifest 校验、原子内存预检后应用 profile、拆后零残留核验（仅标准库）
+    ├── package.json                  # 精确锁定 playwright-core 1.66.1（private: true），P2-4 一键验证脚本入口
+    ├── package-lock.json             # npm lockfileVersion 3（含 integrity）
+    ├── run-verify.cjs                # .cjs 预检与一键 runner（desktop-settings / keyboard / --preflight）
+    ├── com/kimbox/
+    │   ├── DeviceSwitchIssue36Test.kt            # Robolectric：问题 2 路由/门面行为（10 项，随问题 2 拆除）
+    │   ├── SettingsBridgeIssue36Test.kt          # Robolectric：问题 1+3 门面与 JS 资产注入（5 项，拆问题 1 或 3 时删除）
+    │   ├── WorkspaceTrustIssue36Test.kt          # Robolectric：问题 5 HTTP 网关/预算/安全边界（13 项，拆问题 5 时删除）
+    │   └── WorkspaceTrustSettingsIssue36Test.kt  # Robolectric：问题 5 开关/撤销/恢复/提示契约（3 项，拆问题 5 时删除）
     ├── com/kimbox/upstreamcompat/
-    │   ├── DeviceRouteTest.kt                       # 问题 2 纯 JVM 单测（挂入 test sourceSet）
-    │   └── WorkspaceTrustCompatTest.kt              # 问题 5 纯 JVM 单测（不依赖 Robolectric/org.json）
-    ├── keyboard_swipe_verify.cjs                    # 问题 1 Chromium 复现 + 护栏验证
-    └── desktop_settings_verify.cjs                  # 问题 3 真引擎 Chromium 验证
+    │   ├── DeviceRouteTest.kt                     # 问题 2 纯 JVM 分类器单测（7 项，整拆问题 2 时删除）
+    │   └── WorkspaceTrustCompatTest.kt            # 问题 5 纯 JVM 单测（29 项，拆问题 5 时删除）
+    ├── keyboard_swipe_verify.cjs                  # 问题 1 Chromium 复现 + 护栏验证
+    └── desktop_settings_verify.cjs                # 问题 3 真引擎 Chromium 验证
 ```
+
+### 目录外的上游相关护栏（`externalUpstreamWorkarounds`，不随本目录删除）
+
+- `runtime/hooks/usr/libexec/kimbox-oauth-guard.mjs` 及其测试属于 OAuth 刷新/停机排空的运行时护栏，位于 `runtime/` 而非本目录。它在 `manifest.json` 的 `externalUpstreamWorkarounds` 中仅作**存在性与说明登记（tracked-only）**，所有 `removalProfiles`（包括 `remove_all_5_steps`）都**不会删除它**。
+- **切勿只删文件而留挂载参数**：引擎是通过 `KimiService` 的 `NODE_OPTIONS` / `--import` 挂载该文件的，若手动删除 `kimbox-oauth-guard.mjs` 而保留 `--import` 路径，Node 进程会因找不到模块直接启动失败。要退役它必须同时清理启动参数与对应测试。
+- 同理，`com.termux` → `com.kimbox` 等长 deb 重写与 `patch_runtime.py`（包管理地基）、微信解析（问题 4）、P0-1 通知协议、P0-2 引擎恢复与自愈收紧、P0-3 SemVer 更新检查、P1 遥测开关/`about:blank` 停机窗口缓解、P2-6 资产哈希门禁都属于 App 自有修复或永久集成，**不在本目录也不随本目录拆除**（见 `manifest.json` 的 `appOwnedOrPermanentExclusions`）。
 
 ## 上游状态与逐项拆除条件
 
@@ -84,24 +100,66 @@ JS 护栏对编辑器内所有未被上游消费的水平方向键统一 `preven
 - 硬件返回键**不走**原 `CLOSE_WEB_OVERLAY_JS` 处理设置弹层：那个脚本会向 `(2, innerHeight/3)` 发模拟外部按下/抬起，可能误触未保存确认框按钮。`desktop-settings-back.js` 只点官方关闭按钮或对顶层子对话框发一次 Esc，不模拟坐标点击。
 - Web 端（无桌面桥）官方本身就隐藏 `browser`、`shortcuts`、`remoteControl` 3 个桌面专属 tab；可见 10 个标签（通用、账户、智能体与会话、模型供应商、SSH、工作树、插件、关于、实验室、已归档的会话）。远程控制 KimiPocket 已有原生 `RemoteControlSheet`。
 
-### 问题 5 的安全边界（不降低目录信任保护）
+### 问题 5 的安全边界（不降低目录信任保护，尊重用户撤销）
 
-- 只在 `KimiService` 引擎就绪并验证过 banner 端口/token、WebView 尚未加载前，调官方 REST（`GET/POST /api/v1/workspaces`、`GET/POST .../trust`）把 App 自带的 `workspace/` 目录登记并信任。
-- **只信任 `workspace/` 这一个目录**；不设置 `KIMI_CODE_TRUST_WORKSPACE`、不改 `workspace.requireTrust`（若关全局信任或设全局信任环境变量，会让任意目录的项目级 `AGENTS.md`/MCP 免确认加载，风险大得多）。用户后续自己添加的其他目录仍需按官方提示手动信任。
-- **运行身份为普通 App 用户（不需要 root）**：兼容层随 `KimiService` 在 App 自己的 Linux UID（`u0_a<appid>`）下运行，只操作 App 自带 `workspace/` 私有目录；上游接口 JSON 字段 `"root"` 是上游 schema 固定键名，仅表示「工作区目录路径字符串」，与 Linux root 超级用户无关；内部代码统一称 `dirPath`，且核心逻辑硬拒绝文件系统根目录 `/`（0 次 HTTP 请求）。
-- 若用户主动对默认工作区 `/untrust`，下次引擎启动会再次确保它被信任（保证默认工作区开箱即用）；其他目录完全不受影响。完整代码证据、REST 幂等与持久化格式、真引擎实测记录见 `WORKSPACE-TRUST.md`。
+- **执行时机与预算**：`KimiService` 在引擎就绪并验证过 banner 端口/token 后、发布 WebView 加载 URL 前（引擎工作线程上），调官方 REST（`GET/POST /api/v1/workspaces`、`GET/POST .../trust`）把 App 自带的 `workspace/` 目录登记并信任，避免前端先缓存 `trusted=false` 或闪出信任弹窗。总预算上限约 **8s**（单次 connect ≤1.5s、read ≤3s、响应体 ≤2MB、退避切片 ≤100ms 且持续检查进程活性/开关/撤销状态）；超时或预算耗尽只记录 `outcome`/`elapsedMs`/`attempts` 并返回 `false`，`engineUiReady` 仍按 `token != null && !stopped && process 存活` 判定——**引擎子进程不会被杀，也不会被无限阻塞 UI 就绪**。
+- **只信任 `workspace/` 这一个目录**：优先 `getExternalFilesDir` 回退 `filesDir`；拒绝文件系统根路径 `/`、跳过符号链接、`workspace_id` 拒 `.`/`..`、只向 `127.0.0.1` 引擎端口发请求、`instanceFollowRedirects=false` 不跟随重定向；不修改全局 `workspace.requireTrust`、不设置 `KIMI_CODE_TRUST_WORKSPACE`，也不需要 root。其他自加目录仍需在网页里手动信任。
+- **信任意味着什么（项目配置加载面）**：目录被信任后，KCC 会加载其中的项目级 `.mcp.json`、`.kimi-code/mcp.json` 配置与 `.kimi-code/local.toml` 权限规则及项目说明。该目录位于外部应用私有存储（旧存储策略或用户授予存储权限场景下可写面更大），不要把未检查的来路不明项目文件放进 `workspace/`。
+- **持久化撤销（`userOptOut`）与手动恢复（P2-3）**：上游撤销信任（官方 REST `POST /api/v1/workspaces/{id}/untrust`，KCC 2.11.0 bundle 内无字面量 `/untrust` 斜杠命令字符串，但等价“取消信任”动作均走删除 `$KIMI_CODE_HOME/workspace-trust/...` 信任记录）**不会留下“曾被撤销”的墓碑文件**。因此 App 用私有 SharedPreferences（文件名 `kimipocket_upstream_compat`，键前缀 `workspace_trust.*`）维护自己的状态：
+  - 仅在服务端确认 `trusted == true` 后写入 `everAutoTrusted=true` 与 `observedRoot`（规范化目录路径）基线；网络异常、HTTP 5xx、预算耗尽或引擎退出绝不误写 `userOptOut`。
+  - 若已有 `observedRoot` 基线，后续启动对同一目录通过 HTTP 200 明确读到 `trusted=false`，或用户在设置页点「撤销当前信任」调用 `untrustDefaultWorkspace`（先落盘后请求 `POST .../untrust`），则同步 `.commit()` 持久化 `userOptOut=true`；此后所有启动/重启直接返回 `false`、**0 次 HTTP 请求、绝不自动改回信任**（同时覆盖官方 UI 撤销、untrust REST 与外部删除信任记录这三类外部撤销）。
+  - 手动恢复路径只有用户显式操作：原生设置「维护 → 自动信任默认工作区」重新开启开关或点「开启并恢复信任」，内部走 `reEnableState`（`setAutoTrustEnabled(true)`）——清 `userOptOut`、把 `observedRoot` 基线重置为 `null`（避免恢复瞬间又被旧基线误判撤销）、保留 `everAutoTrusted=true`（不重复弹首次信任 Toast），并在引擎运行时立即后台补做一次信任。`autoTrustEnabled=false` 仅暂停后续自动信任，不强行改动引擎当前信任状态。
+  - 如实披露的残余边界：若外部在 App 从未观察记录过该目录信任的极早期窗口之外改动了非默认目录，本策略只管默认 `workspace/`；极小概率“服务端已落盘 trust 但进程在 HTTP 200 返回与本地 `.commit()` 之间崩溃”窗口内，下次启动看到 `observedRoot` 为空且 `trusted=true` 会直接按“已信任”收养基线（`trusted_existing`），同样不会反向撤销用户信任。
+- **首次轻提示**：首次自动信任写入成功时持久化 `pendingFirstTrustNotice=true`，`MainActivity` poller 通过 `UpstreamCompat.consumeFirstTrustNotice` 原子消费一次并弹 Toast 告知已信任默认工作区及会加载项目级 MCP/权限/AGENTS 配置。完整代码证据与 REST 格式见 `WORKSPACE-TRUST.md`。
+
+## 自动化拆除与核验（推荐，`manifest.json` + `tests/verify_manifest.py`）
+
+清单文件 `upstream-compat/manifest.json`（`schemaVersion: 1`）记录：
+- `components` / `selfManagedFiles`：目录内全部文件的归属与拆除条件（`--check` 会扫描目录内是否存在未登记孤儿文件）；
+- `nativeHooks`（15 处）与 `rootDocsHooks`（根 `README.md` 的 R1/R2/R3 三块）：精确锚点、所在行号、所属特性与 `count == 1` 校验；
+- `sourceSets.exactBlock`：`android/app/build.gradle.kts` 的 sourceSet 挂载块；
+- `removalProfiles`：8 个可独立执行的拆除 profile 的精确有序操作（`deleteFile` / `deleteDirectory` / `replaceOnce`）。
+
+校验脚本 `tests/verify_manifest.py` 只用 Python 标准库（不写 `__pycache__` 请统一带 `-B`），提供三个动作：
+
+```bash
+# 1. 未拆主树上校验清单完整性（文件齐、无孤儿、所有锚点 count==1、已知原生钩剥离后无未登记符号残留）
+python3 -B upstream-compat/tests/verify_manifest.py --root . --check
+
+# 2. 应用某个 profile：先在内存中模拟全部操作并断言每个 old 锚点 count==1，
+#    任一失败立即退出码 2 且磁盘零写入（原子内存预检）；全部通过后才一次性落盘。
+python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --apply remove_problem_5_only
+
+# 3. 拆后核验：禁用 token 零残留 + 所有 deleteFile/deleteDirectory 目标已不存在 + 所有 replaceOnce 后态就位。
+python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --check-removed remove_problem_5_only
+```
+
+8 个 `removalProfiles` 一览（测试数相对未拆基线 `N_base` 的期望差值，下方《验证与真机未测边界》第 3 节为本次 `N_base=245` 实测表）：
+
+| Profile 名 | 范围 | 删除测试类与测试数变化 |
+| --- | --- | --- |
+| `remove_problem_1_only` | 只拆问题 1（键盘护栏），保留 `UpstreamCompat.onPageFinished` 给问题 3 用 | 删 `SettingsBridgeIssue36Test.kt`（首用例断言键盘护栏资产注入），`N_base - 5` |
+| `remove_problem_3_only` | 只拆问题 3（完整设置桥），保留键盘护栏 | 删 `SettingsBridgeIssue36Test.kt`（引用 `openOfficialSettings`/`settingsMenuRow`/`handleBackPressed`），`N_base - 5` |
+| `remove_problem_1_then_3` | 先 1 后 3 组合拆 | 删问题 1/3 文件与 `SettingsBridgeIssue36Test.kt`，清空 `onPageFinished` 门面及两处 Activity 挂点，`N_base - 5` |
+| `remove_problem_3_then_1` | 先 3 后 1 组合拆（与上一 profile 最终文件状态逐字节完全相同） | 同上，`N_base - 5` |
+| `remove_problem_2_local_fake_only` | 只停用本地假 `/devices/<id>` 切换（`LocalFakeDevice -> false`），保留官方 RC 链接进内置远控 | 删 `DeviceSwitchIssue36Test.kt`（含本地假切换行为断言），保留 `DeviceRouteTest.kt` 7 项，`N_base - 10` |
+| `remove_problem_2_entirely` | 整组拆问题 2（本地假切换 + 官方 RC 链接内置路由） | 删 `DeviceRouteTest.kt`（7）+ `DeviceSwitchIssue36Test.kt`（10），`N_base - 17` |
+| `remove_problem_5_only` | 只拆问题 5（默认工作区自动信任/撤销/开关/提示），问题 1/2/3 保留 | 删 `WorkspaceTrustCompat.kt` + 3 个信任测试类（29+13+3=45）+ `WORKSPACE-TRUST.md`，`N_base - 45` |
+| `remove_all_5_steps` | 整目录一次拆净（含上表全部内容 + 问题 2 + `package*.json`/`run-verify.cjs` 记账） | 删除整个 `upstream-compat/`，`N_base - 67`（只剩 `app/src/test` 与原生自有测试） |
+
+注意：若 profile 已把 `upstream-compat/` 整目录删掉，请从未拆副本引用脚本并通过 `--manifest` 传入清单路径（`python3 -B <intact>/verify_manifest.py --root <target> --manifest <intact>/manifest.json --check-removed remove_all_5_steps`）。手工单拆时若想组合拆 1 和 3，直接跑 `remove_problem_1_then_3` 或 `remove_problem_3_then_1` 即可保证 `UpstreamCompat.onPageFinished` 与两处 Activity 挂点收敛干净（两者结果已验证完全相等）。
 
 ## 整目录一次拆净（官方全部修复后）
 
-按下面 5 步操作，即可把原生文件恢复到未挂补丁的样子。
+推荐直接使用下文《自动化拆除与核验》的 `--apply remove_all_5_steps`（内存全量预检通过后才落盘）。若需手工操作，严格按下面 5 步执行即可；以下每个 `old`/`new` 文本块都由 `manifest.json` 的 `remove_all_5_steps` 直接生成，与自动化脚本逐字节一致。
 
 ### 1. 删除整个 `upstream-compat/` 目录
 
-连同本目录所有 `.kt`、`.js`、`.cjs`、`.md` 一起删除。
+手工执行 `rm -rf upstream-compat` 即可连同本目录所有 `.kt`、`.js`、`.cjs`、`.json`、`.md` 一起删除（`manifest.json` 在删目录前先对 `tests/package.json`、`tests/package-lock.json`、`tests/run-verify.cjs` 做 3 个显式 `deleteFile` 记账，再 `deleteDirectory upstream-compat`，效果与 `rm -rf upstream-compat` 完全相同）。
 
 ### 2. 还原 `android/app/build.gradle.kts`
 
-删除文件末尾这一整块（保留它上面的 `preBuild` 原行不动）：
+删除文件末尾这一整块（保留它上面的 `preBuild` / P2-6 `verify-assets.sh` 门禁配置不动）：
 
 ```kotlin
 
@@ -114,60 +172,199 @@ android.sourceSets.getByName("main").apply {
 android.sourceSets.getByName("test").java.srcDir(upstreamCompat.resolve("tests"))
 ```
 
-### 3. 还原 `android/app/src/main/java/com/kimbox/MainActivity.kt`（共 6 处）
+### 3. 还原 `android/app/src/main/java/com/kimbox/MainActivity.kt`（8 个替换操作，覆盖全部 9 处挂点）
 
-1. 删除 import：
-   ```kotlin
-   import com.kimbox.upstreamcompat.UpstreamCompat
-   ```
-2. `shouldOverrideUrlLoading` 里删除：
-   ```kotlin
-                   if (UpstreamCompat.shouldOverrideUrlLoading(this@MainActivity, view, u.toString(), request.isForMainFrame, palette.dark)) {
-                       return true
-                   }
-   ```
-3. `onPageFinished` 里删除 `UpstreamCompat.onPageFinished(view, url)`，恢复为：
-   ```kotlin
-               override fun onPageFinished(view: WebView, url: String) {
-                   injectThemeHook()
-               }
-   ```
-4. 删除整个 `doUpdateVisitedHistory` override：
-   ```kotlin
-               override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-                   super.doUpdateVisitedHistory(view, url, isReload)
-                   UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)
-               }
-   ```
-5. `showSettingsDialog()` 中 `"模型"` 分组恢复为：
-   ```kotlin
-           sheet.group("模型",
-               Ui.row(this, p, "◇", "供应商与模型",
-                   if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
-                   else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
-                   inCard = true) { sheet.dismiss(); providerSheets.showList() })
-   ```
-6. `onBackPressed` 恢复为原样：
-   ```kotlin
-       @Deprecated("Deprecated in Java")
-       override fun onBackPressed() {
-           if (!::web.isInitialized) { moveTaskToBack(true); return }
-           // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；
-           // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了
-           web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->
-               val desc = r?.trim('"').orEmpty()
-               if (desc.isNotEmpty() && r != "null") {
-                   android.util.Log.i("kimbox", "back: closed web overlay $desc")
-                   return@evaluateJavascript
-               }
-               if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
-           }
-       }
-   ```
+覆盖：import、URL 拦截、onPageFinished、doUpdateVisitedHistory、设置「模型」分组、onBackPressed、维护组「自动信任默认工作区」行、`showWorkspaceTrustDialog()` 整函数、poller 首次信任 Toast 块。
+
+**1. `android/app/src/main/java/com/kimbox/MainActivity.kt` — remove MA import**
+删除以下精确文本：
+
+```kotlin
+import com.kimbox.upstreamcompat.UpstreamCompat
+```
+
+**2. `android/app/src/main/java/com/kimbox/MainActivity.kt` — remove MA URL interception**
+删除以下精确文本：
+
+```kotlin
+                if (UpstreamCompat.shouldOverrideUrlLoading(this@MainActivity, view, u.toString(), request.isForMainFrame, palette.dark)) {
+                    return true
+                }
+```
+
+**3. `android/app/src/main/java/com/kimbox/MainActivity.kt` — restore MA onPageFinished and remove visited history**
+将以下原文：
+
+```kotlin
+            override fun onPageFinished(view: WebView, url: String) {
+                injectThemeHook()
+                UpstreamCompat.onPageFinished(view, url)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)
+            }
+```
+替换为：
+
+```kotlin
+            override fun onPageFinished(view: WebView, url: String) {
+                injectThemeHook()
+            }
+```
+
+**4. `android/app/src/main/java/com/kimbox/MainActivity.kt` — restore MA model group**
+将以下原文：
+
+```kotlin
+        sheet.group("模型",
+            Ui.row(this, p, "◇", "供应商与模型",
+                if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
+                else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
+                inCard = true) { sheet.dismiss(); providerSheets.showList() },
+            UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })
+```
+替换为：
+
+```kotlin
+        sheet.group("模型",
+            Ui.row(this, p, "◇", "供应商与模型",
+                if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
+                else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
+                inCard = true) { sheet.dismiss(); providerSheets.showList() })
+```
+
+**5. `android/app/src/main/java/com/kimbox/MainActivity.kt` — restore MA onBackPressed**
+将以下原文：
+
+```kotlin
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!::web.isInitialized) { moveTaskToBack(true); return }
+        UpstreamCompat.handleBackPressed(web) { settingsConsumed ->
+            if (settingsConsumed || isFinishing || isDestroyed) return@handleBackPressed
+            // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；
+            // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了
+            web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->
+                val desc = r?.trim('"').orEmpty()
+                if (desc.isNotEmpty() && r != "null") {
+                    android.util.Log.i("kimbox", "back: closed web overlay $desc")
+                    return@evaluateJavascript
+                }
+                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
+            }
+        }
+    }
+```
+替换为：
+
+```kotlin
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!::web.isInitialized) { moveTaskToBack(true); return }
+        // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；
+        // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了
+        web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->
+            val desc = r?.trim('"').orEmpty()
+            if (desc.isNotEmpty() && r != "null") {
+                android.util.Log.i("kimbox", "back: closed web overlay $desc")
+                return@evaluateJavascript
+            }
+            if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
+        }
+    }
+```
+
+**6. `android/app/src/main/java/com/kimbox/MainActivity.kt` — remove MA settings autoTrust row**
+删除以下精确文本：
+
+```kotlin
+            run {
+                val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)
+                val optOut = UpstreamCompat.isUserOptOut(this)
+                val effectiveOn = autoTrust && !optOut
+                val sub = when {
+                    optOut && autoTrust -> "已检测到撤销信任，后续启动不再擅自改回 · 点此恢复"
+                    !autoTrust -> "已关闭 · 默认工作目录需在网页里手动信任"
+                    else -> "信任自带 workspace 目录（会加载其中 MCP 与权限规则）"
+                }
+                Ui.row(this, p, "✓", "自动信任默认工作区", sub,
+                    inCard = true, trailing = null,
+                    trailingView = Ui.pill(this, p,
+                        if (effectiveOn) "已开启" else if (optOut && autoTrust) "已暂停" else "已关闭",
+                        if (effectiveOn) p.ok else p.sub, showDot = true)) {
+                    showWorkspaceTrustDialog()
+                }
+            },
+```
+
+**7. `android/app/src/main/java/com/kimbox/MainActivity.kt` — remove MA showWorkspaceTrustDialog**
+删除以下精确文本：
+
+```kotlin
+
+    private fun showWorkspaceTrustDialog() {
+        val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)
+        val optOut = UpstreamCompat.isUserOptOut(this)
+        val stateText = when {
+            optOut && autoTrust -> "当前状态：已因手动撤销信任而暂停（重启引擎也不会擅自改回）"
+            !autoTrust -> "当前状态：已关闭自动信任"
+            else -> "当前状态：已开启自动信任"
+        }
+        val msg = "仅自动登记并信任 App 自带的默认工作目录 Android/data/com.kimbox/files/workspace" +
+            "（跳过符号链接、只请求 127.0.0.1、不跟随重定向）。不会关闭全局 workspace.requireTrust，" +
+            "也不会设置 KIMI_CODE_TRUST_WORKSPACE，其他目录仍需在网页里手动信任。\n\n" +
+            "注意：目录一旦被信任，Kimi Code 会加载其中的项目级 .mcp.json、.kimi-code/mcp.json、" +
+            ".kimi-code/local.toml 权限规则与项目说明。可先在「本机终端」用 ls -la 和 cat 检查这些文件。\n\n" + stateText
+        val b = AlertDialog.Builder(this)
+            .setTitle("自动信任默认工作区")
+            .setMessage(msg)
+            .setNegativeButton("取消", null)
+        if (autoTrust && !optOut) {
+            b.setPositiveButton("关闭自动信任") { _, _ ->
+                UpstreamCompat.setAutoTrustEnabled(this, false)
+                Toast.makeText(this, "已关闭默认工作区自动信任", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            b.setPositiveButton("开启并恢复信任") { _, _ ->
+                UpstreamCompat.setAutoTrustEnabled(this, true)
+                try {
+                    startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_TRUST_WORKSPACE))
+                } catch (_: Exception) {}
+                Toast.makeText(this, "已恢复自动信任；引擎运行中会立即补做信任", Toast.LENGTH_SHORT).show()
+            }
+        }
+        b.setNeutralButton("撤销当前信任") { _, _ ->
+            AlertDialog.Builder(this)
+                .setTitle("撤销当前工作区信任？")
+                .setMessage("将立即撤销默认工作目录的持久化信任并记录撤销标记（之后不会再被自动信任改回，除非你手动开启并恢复）。")
+                .setPositiveButton("撤销信任") { _, _ ->
+                    try {
+                        startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_UNTRUST_WORKSPACE))
+                    } catch (_: Exception) {}
+                    Toast.makeText(this, "已提交撤销信任请求", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+        b.show()
+    }
+```
+
+**8. `android/app/src/main/java/com/kimbox/MainActivity.kt` — remove MA poller first-trust toast**
+删除以下精确文本：
+
+```kotlin
+                if (UpstreamCompat.consumeFirstTrustNotice(this@MainActivity)) {
+                    Toast.makeText(this@MainActivity, "已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 维护中关闭或撤销）", Toast.LENGTH_LONG).show()
+                }
+```
+
 
 ### 4. 还原 `android/app/src/main/java/com/kimbox/RemoteControlActivity.kt`（仅 1 行）
 
-`WebViewClient.onPageFinished` 末尾删除（无需清理 import，这里用的就是全限定名）：
+`WebViewClient.onPageFinished` 末尾删除（全限定名调用，无 import 需清理）：
 
 ```kotlin
                 com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)
@@ -175,221 +372,738 @@ android.sourceSets.getByName("test").java.srcDir(upstreamCompat.resolve("tests")
 
 ### 5. 还原 `KimiService.kt`、清理根 `README.md` 并跑验证确认零残留
 
-1. 还原 `android/app/src/main/java/com/kimbox/KimiService.kt`（问题 5 唯一挂点，全限定名调用无新增 import；下方 `else` 与循环尾 `p.waitFor()` 清理/重启逻辑均保持 HEAD 原样未改）。在 `startKimiLoop()` 的 `val token = ...` 下方，找到这段连续 6 行：
-   ```kotlin
-               if (token != null) {
-                   currentToken = token
-                   com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(applicationContext, port, token) { !stopped && process === p && p.isAlive }
-               }
-               val engineUiReady = com.kimbox.upstreamcompat.WorkspaceTrustCore.shouldPublishEngineUi(token != null, stopped, process === p, p.isAlive)
-               if (engineUiReady) {
-   ```
-   整段替换回 HEAD 原文这两行：
-   ```kotlin
-               if (token != null) {
-                   currentToken = token
-   ```
+`KimiService.kt` 共 4 个替换操作（companion 常量、`onStartCommand` 的 `when` 信任分支、`triggerDefaultWorkspaceTrust`/`revokeDefaultWorkspaceTrust` 两个私有方法块、`startKimiLoop` 信任调用与 `engineUiReady` 判定）：
 
-2. 清理根 `README.md` 的 2 处说明块（原生文本/TXT 功能段落属于自有功能，**保留**）：
-   - 目录树下方多出的整块（含前导空行共 4 行）：
-     ```text
+**1. `android/app/src/main/java/com/kimbox/KimiService.kt` — remove KimiService trust action constants**
+删除以下精确文本：
 
-     upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目录（键盘滑光标护栏、
-                                  #   本地假设备切换拦截到内置 RC 页、手机内叠层打开官方完整设置、
-                                  #   默认工作区自动登记并信任）。官方修复后按 upstream-compat/README.md 拆除
-     ```
-   - `## 技术` 下的 `- **上游兼容补丁隔离**：…` 那一整条 bullet（连同其后的空行，恢复相邻段落）。
+```kotlin
+        // 设置页手动恢复/撤销默认工作区信任（不重启引擎，复用当前进程 token）
+        const val ACTION_TRUST_WORKSPACE = "com.kimbox.action.TRUST_WORKSPACE"
+        const val ACTION_UNTRUST_WORKSPACE = "com.kimbox.action.UNTRUST_WORKSPACE"
+```
 
-3. 然后运行验证：
+**2. `android/app/src/main/java/com/kimbox/KimiService.kt` — remove KimiService when trust branch**
+删除以下精确文本：
 
-```bash
-(cd android && ./gradlew testDebugUnitTest assembleRelease)
-rg -n "upstreamcompat|UpstreamCompat|upstream-compat" android/app/src android/app/build.gradle.kts README.md   # 期望无输出（仓库 README 里这句命令本身除外；在干净仓库跑 rg）
+```kotlin
+        when (intent?.action) {
+            ACTION_TRUST_WORKSPACE -> triggerDefaultWorkspaceTrust()
+            ACTION_UNTRUST_WORKSPACE -> revokeDefaultWorkspaceTrust()
+        }
+```
+
+**3. `android/app/src/main/java/com/kimbox/KimiService.kt` — remove KimiService trust helper functions**
+删除以下精确文本：
+
+```kotlin
+    /** 手动恢复开关后，若当前引擎已就绪则在后台线程立即补做信任；否则留待下次引擎启动生效。 */
+    private fun triggerDefaultWorkspaceTrust() {
+        val port = KimiState.port ?: return
+        val token = currentToken ?: return
+        val p = process ?: return
+        if (!KimiState.running || !p.isAlive) return
+        Thread {
+            com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(
+                applicationContext, port, token
+            ) { !stopped && process === p && p.isAlive }
+        }.start()
+    }
+
+    /** 手动撤销默认工作区信任：core 先 fail-closed 落盘撤销标记，再请求引擎撤销；引擎未运行时仅关开关保底。 */
+    private fun revokeDefaultWorkspaceTrust() {
+        val port = KimiState.port
+        val token = currentToken
+        val p = process
+        if (port == null || token == null || p == null || !p.isAlive || !KimiState.running) {
+            com.kimbox.upstreamcompat.UpstreamCompat.setAutoTrustEnabled(applicationContext, false)
+            return
+        }
+        Thread {
+            com.kimbox.upstreamcompat.UpstreamCompat.untrustDefaultWorkspace(
+                applicationContext, port, token
+            ) { !stopped && process === p && p.isAlive }
+        }.start()
+    }
+```
+
+**4. `android/app/src/main/java/com/kimbox/KimiService.kt` — restore KimiService startKimiLoop inline engineUiReady**
+将以下原文：
+
+```kotlin
+            if (token != null) {
+                currentToken = token
+                com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(applicationContext, port, token) { !stopped && process === p && p.isAlive }
+            }
+            val engineUiReady = com.kimbox.upstreamcompat.WorkspaceTrustCore.shouldPublishEngineUi(token != null, stopped, process === p, p.isAlive)
+            if (engineUiReady) {
+```
+替换为：
+
+```kotlin
+            if (token != null) {
+                currentToken = token
+            }
+            val engineUiReady = token != null && !stopped && process === p && p.isAlive
+            if (engineUiReady) {
 ```
 
 
+清理根 `README.md` 共 5 处（R1 目录树块、R2 `## 技术` 下「上游兼容补丁隔离」整条 bullet、R3 默认工作区信任说明块，以及 `:200` 附近的拆除矩阵交叉引用短语与 `:212` 附近白名单注记里的 `upstream-compat` 提及；其余自有功能文本一律保留）：
+
+**1. `README.md` — remove root README tree block**
+删除以下精确文本：
+
+```kotlin
+
+upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目录（键盘滑光标护栏、
+                             #   本地假设备切换与官方 code-rc 链接进内置远控、手机叠层完整设置、
+                             #   可撤销的默认工作区自动信任）。官方修复后按 upstream-compat/README.md 拆除
+```
+
+**2. `README.md` — remove root README tech bullet**
+删除以下精确文本：
+
+```kotlin
+
+- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置「模型」分组「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`；④ 引擎就绪后、WebView 加载前经官方 REST 登记 App 默认 `workspace/` 工作区并自动信任（只信任该目录，不改全局 `workspace.requireTrust`、不设 `KIMI_CODE_TRUST_WORKSPACE`；持久化尊重用户撤销 opt-out，支持设置页开关/恢复/撤销与首次一次性提示）。
+```
+
+**3. `README.md` — remove root README defaultTrust section**
+删除以下精确文本：
+
+```kotlin
+- **默认工作区自动信任与撤销（边界与开关明示）**：
+  - 自动范围严格限定为 App 自带的唯一默认目录 `Android/data/com.kimbox/files/workspace`（优先 `getExternalFilesDir`，回退 `filesDir`）：拒绝根路径 `/`、跳过符号链接、只向 `127.0.0.1` 引擎端口发请求、不跟随重定向，不修改全局 `workspace.requireTrust`、不设置 `KIMI_CODE_TRUST_WORKSPACE`，也不需要 root。其他自加目录仍需在网页里手动信任。
+  - 信任意味着什么：目录被信任后，KCC 会加载其中的项目级 `.mcp.json`、`.kimi-code/mcp.json`、`.kimi-code/local.toml` 权限规则与项目说明。该目录位于外部应用私有存储（旧存储策略或用户授予存储权限场景下可写面更大），不要在未检查的情况下把来路不明的项目文件放进 `workspace/`。可在「本机终端」用 `ls -la` / `cat` 查看上述配置文件。
+  - 开关、撤销与恢复：原生设置「维护 → 自动信任默认工作区」提供自动信任开关、「开启并恢复信任」（手动恢复按钮，引擎运行中无需重启即后台立即补做信任）以及「撤销当前信任」（先落盘撤销标记再调官方 `POST /api/v1/workspaces/{id}/untrust`；引擎未运行时保底关闭自动开关）。上游撤销信任直接删除信任记录文件、本身不写“曾撤销”墓碑，因此 App 在曾确认该路径已自动/手动信任（`everAutoTrusted` + `observedRoot`）的前提下，若后续启动通过 HTTP 200 明确读到 `trusted=false`（网络异常/超时绝不误判），会持久化 `userOptOut` 撤销标记，后续启动不再擅自改回（等价于尊重 `/untrust`/untrust 撤销语义）。若用户在官方 UI 手动重新信任，上游信任本身已立即生效；App 在恢复自动管理（点「开启并恢复信任」或开启开关）前保持暂停写入状态，不再自动改动。
+  - 首次轻提示与启动预算：首次自动信任写入并复核成功后只弹一次轻量 Toast 告知已信任及会加载的配置类型（设置项中仍可随时关闭）。自动登记/信任在服务后台线程、WebView 加载 URL 前执行（避免前端先缓存 `trusted=false` 或闪出信任弹窗），总预算上限约 8s（单次 connect ≤1.5s、read ≤3s，退避切片 ≤100ms 检查进程活性与开关/撤销状态）；超时/预算耗尽只记录 `outcome`/`elapsedMs`/`attempts` 并返回 `false`，不影响后续 `engineUiReady` 判定——只要 token 与进程仍健康就照常发布 UI，引擎子进程不会被杀也不被无限阻塞。
+```
+
+**4. `README.md` — remove root README removal-matrix cross ref**
+删除以下精确文本：
+
+```kotlin
+（如 `upstream-compat` 拆除矩阵）
+```
+
+**5. `README.md` — remove root README upstream-compat mention in whitelist note**
+将以下原文：
+
+```kotlin
+OAuth 护栏与 `upstream-compat/` 页面注入均只在 **KCC 2.11.0** 上验证通过
+```
+替换为：
+
+```kotlin
+OAuth 护栏与前端兼容逻辑均只在 **KCC 2.11.0** 上验证通过
+```
+
+
+然后运行验证（注意：`remove_all_5_steps` 会删掉仓内的 `verify_manifest.py` 与 `manifest.json`，若要用脚本核验须从**另一个未拆的仓库副本**里拿脚本和 `manifest.json` 并用 `--manifest` 指定外部清单路径）：
+
+```bash
+python3 -B /path/to/intact-repo/upstream-compat/tests/verify_manifest.py \
+  --root . --manifest /path/to/intact-repo/upstream-compat/manifest.json \
+  --check-removed remove_all_5_steps
+(cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug --offline --no-daemon)
+rg -n "UpstreamCompat|upstreamcompat|WorkspaceTrustCompat|WorkspaceTrustCore" android/app/src android/app/build.gradle.kts README.md  # 期望无输出
+```
+
+> **为什么整拆后不与 `HEAD`（`6c7c8b8`）逐字节一致？** `6c7c8b8` 本身已含问题 5 的初版挂点，且当前工作树在它之上叠加了 P0/P1/P2 的自有修复（引擎恢复、通知协议、SemVer 更新、OAuth 护栏解耦、遥测开关、P2-6 资产门禁等）。这些自有改动**必须保留**。因此验收标准是：原生文件与根 `README.md` 对 `upstream-compat` 符号零引用、`--check-removed` 通过、`testDebugUnitTest` 与 `lintDebug` 全绿，而不是与 `HEAD` 逐字节相等。
+
 ## 只拆其中一项（不必整目录一起拆）
 
-下面步骤均可**独立按字符串精确替换执行并编译通过**，不依赖其他项是否已拆（交叉引用均明确写成「《整目录一次拆净》→ 第 N 步 → 第 M 小项」，指「整目录一次拆净」小节里的步骤编号，不是本文档的「上游状态」表或段落号）。
+以下手工步骤全部由 `manifest.json` 对应 profile 的 `ops` 直接渲染生成（路径为仓库根相对路径），与各 profile 在矩阵中的实际操作 1:1 一致。
 
 ### 只拆问题 1（键盘左右滑光标护栏）
 
-1. 删除 4 个文件：
-   - `android/com/kimbox/upstreamcompat/KeyboardSwipeCompat.kt`
-   - `assets/upstream-compat/composer-arrow-guard.js`
-   - `tests/keyboard_swipe_verify.cjs`
-   - `KEYBOARD-SWIPE.md`
-2. 在 `UpstreamCompat.kt` 的 `onPageFinished` 里删除这一行：
-   ```kotlin
-           KeyboardSwipeCompat.onPageFinished(webView, url)
-   ```
-3. 检查 `UpstreamCompat.kt` 的 `onPageFinished`：
-   - 若里面仍有 `DesktopSettingsCompat.onPageFinished(webView, url)`（问题 3 未拆），**保留 `UpstreamCompat.onPageFinished` 与两处 Activity 挂点不动，本步无需任何操作**。
-   - 若方法体已变空（问题 3 也已拆或本就无调用），执行下面 3 个清理动作：
-     - 把整个 `UpstreamCompat.onPageFinished` 方法删掉：
-       ```kotlin
-           @JvmStatic
-           fun onPageFinished(webView: WebView, url: String?) {
-           }
-       ```
-     - 把 `MainActivity.kt` 的 `onPageFinished` 恢复为：
-       ```kotlin
-                   override fun onPageFinished(view: WebView, url: String) {
-                       injectThemeHook()
-                   }
-       ```
-     - 删除 `RemoteControlActivity.kt` 里的 `com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)` 一行（见上文《整目录一次拆净》→ 第 4 步）。
-   注意：未使用的 import 只是警告，不影响编译；只要问题 2 还在就**不要删 `import android.webkit.WebView`**。
+对应 manifest profile `remove_problem_1_only`。以下步骤与 manifest 精确一致（路径为仓库根相对路径）：
+
+**删除 5 个路径**（`deleteFile` / `deleteDirectory`）：
+
+- `upstream-compat/android/com/kimbox/upstreamcompat/KeyboardSwipeCompat.kt`
+- `upstream-compat/assets/upstream-compat/composer-arrow-guard.js`
+- `upstream-compat/tests/keyboard_swipe_verify.cjs`
+- `upstream-compat/KEYBOARD-SWIPE.md`
+- `upstream-compat/tests/com/kimbox/SettingsBridgeIssue36Test.kt`
+
+**1. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p1 remove keyboard facade call**
+删除以下精确文本：
+
+```kotlin
+        KeyboardSwipeCompat.onPageFinished(webView, url)
+```
+
+说明：
+- `SettingsBridgeIssue36Test.kt` 共 5 项（第 1 项测问题 1+3 资产注入、后 4 项测问题 3 设置桥）：第 1 项 `onPageFinishedLoadsBothGuardAssetsFromApkAssets` 断言 `__kimboxImeArrowGuardV1` 键盘护栏资产被 `UpstreamCompat.onPageFinished` 注入，保留它而拆问题 1 必失败；为避免单方法删改脆弱性采用整文件 `deleteFile`（因此拆问题 1 会顺带移除这 5 项，含其中 4 项问题 3 测试）。
+- 若之后还要拆问题 3，直接改用组合 profile `remove_problem_1_then_3`（或按「只拆问题 3」继续操作并把已变空的 `UpstreamCompat.onPageFinished` 空壳方法与 `MainActivity`/`RemoteControlActivity` 的 `onPageFinished` 挂点一并清掉）。
 
 ### 只拆问题 3（官方完整设置桥接）
 
-1. 删除 6 个文件：
-   - `android/com/kimbox/upstreamcompat/DesktopSettingsCompat.kt`
-   - `assets/upstream-compat/desktop-settings-open.js`
-   - `assets/upstream-compat/desktop-settings-guard.js`
-   - `assets/upstream-compat/desktop-settings-back.js`
-   - `tests/desktop_settings_verify.cjs`
-   - `DESKTOP-SETTINGS.md`
-2. 在 `UpstreamCompat.kt` 中删除以下 3 个方法（注意**包括 `openOfficialSettings`**，漏删会因 `DesktopSettingsCompat` 已删而编译失败）：
-   - `openOfficialSettings(activity: Activity, webView: WebView)` 整个方法
-   - `handleBackPressed(webView: WebView, onResult: (consumed: Boolean) -> Unit)` 整个方法
-   - `settingsMenuRow(activity: Activity, p: Ui.Palette, webView: WebView, beforeOpen: () -> Unit): View` 整个方法
-3. 在 `UpstreamCompat.kt` 的 `onPageFinished` 里删除这一行：
-   ```kotlin
-           DesktopSettingsCompat.onPageFinished(webView, url)
-   ```
-   随后检查 `UpstreamCompat.kt` 的 `onPageFinished`（与「只拆问题 1」第 3 步规则对称，无论先拆 1 再拆 3 还是先拆 3 再拆 1 都按当前文件实际内容判断）：
-   - 若里面仍有 `KeyboardSwipeCompat.onPageFinished(webView, url)`（问题 1 未拆），**保留 `UpstreamCompat.onPageFinished` 与两处 Activity 挂点不动，无需再动 `onPageFinished`**。
-   - 若方法体已变空（问题 1 也已拆），执行下面 3 个清理动作（直接写全，无需跳转别的章节）：
-     - 把整个 `UpstreamCompat.onPageFinished` 方法删掉：
-       ```kotlin
-           @JvmStatic
-           fun onPageFinished(webView: WebView, url: String?) {
-           }
-       ```
-     - 把 `MainActivity.kt` 的 `onPageFinished` 恢复为：
-       ```kotlin
-                   override fun onPageFinished(view: WebView, url: String) {
-                       injectThemeHook()
-                   }
-       ```
-     - 删除 `RemoteControlActivity.kt` 里的 `com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)` 一行（见上文《整目录一次拆净》→ 第 4 步）。
-   注意：未使用的 import 只是警告，不影响编译；只要问题 2 还在就**不要删 `import android.webkit.WebView`**。
-4. 还原 `MainActivity.kt` 两处挂点（精确代码见《整目录一次拆净》）：
-   - `showSettingsDialog()` 的 `"模型"` 分组按第 3 步第 5 小项恢复（删掉 `UpstreamCompat.settingsMenuRow(...)` 参数并去掉上一行 `Ui.row` 末尾逗号）。
-   - `onBackPressed` 按第 3 步第 6 小项恢复原样（去掉 `UpstreamCompat.handleBackPressed` 包裹，缩进回到原层级）。
+对应 manifest profile `remove_problem_3_only`。以下步骤与 manifest 精确一致：
+
+**删除 7 个路径**（`deleteFile` / `deleteDirectory`）：
+
+- `upstream-compat/android/com/kimbox/upstreamcompat/DesktopSettingsCompat.kt`
+- `upstream-compat/assets/upstream-compat/desktop-settings-open.js`
+- `upstream-compat/assets/upstream-compat/desktop-settings-guard.js`
+- `upstream-compat/assets/upstream-compat/desktop-settings-back.js`
+- `upstream-compat/tests/desktop_settings_verify.cjs`
+- `upstream-compat/DESKTOP-SETTINGS.md`
+- `upstream-compat/tests/com/kimbox/SettingsBridgeIssue36Test.kt`
+
+**1. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p3 openOfficialSettings**
+删除以下精确文本：
+
+```kotlin
+    @JvmStatic
+    fun openOfficialSettings(activity: Activity, webView: WebView) {
+        DesktopSettingsCompat.openOfficialSettings(activity, webView)
+    }
+```
+
+**2. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p3 settingsMenuRow**
+删除以下精确文本：
+
+```kotlin
+    @JvmStatic
+    fun settingsMenuRow(activity: Activity, p: Ui.Palette, webView: WebView, beforeOpen: () -> Unit): View {
+        return Ui.row(
+            activity, p, "⚙", "官方完整设置",
+            "通用、账户、模型供应商、SSH、插件、实验室等完整设置",
+            inCard = true,
+        ) {
+            beforeOpen()
+            openOfficialSettings(activity, webView)
+        }
+    }
+```
+
+**3. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p3 handleBackPressed**
+删除以下精确文本：
+
+```kotlin
+    @JvmStatic
+    fun handleBackPressed(webView: WebView, onResult: (consumed: Boolean) -> Unit) {
+        DesktopSettingsCompat.handleBack(webView, onResult)
+    }
+```
+
+**4. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p3 facade onPageFinished line**
+删除以下精确文本：
+
+```kotlin
+        DesktopSettingsCompat.onPageFinished(webView, url)
+```
+
+**5. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p3 restore model group**
+将以下原文：
+
+```kotlin
+        sheet.group("模型",
+            Ui.row(this, p, "◇", "供应商与模型",
+                if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
+                else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
+                inCard = true) { sheet.dismiss(); providerSheets.showList() },
+            UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })
+```
+替换为：
+
+```kotlin
+        sheet.group("模型",
+            Ui.row(this, p, "◇", "供应商与模型",
+                if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
+                else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
+                inCard = true) { sheet.dismiss(); providerSheets.showList() })
+```
+
+**6. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p3 restore onBackPressed**
+将以下原文：
+
+```kotlin
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!::web.isInitialized) { moveTaskToBack(true); return }
+        UpstreamCompat.handleBackPressed(web) { settingsConsumed ->
+            if (settingsConsumed || isFinishing || isDestroyed) return@handleBackPressed
+            // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；
+            // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了
+            web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->
+                val desc = r?.trim('"').orEmpty()
+                if (desc.isNotEmpty() && r != "null") {
+                    android.util.Log.i("kimbox", "back: closed web overlay $desc")
+                    return@evaluateJavascript
+                }
+                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
+            }
+        }
+    }
+```
+替换为：
+
+```kotlin
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (!::web.isInitialized) { moveTaskToBack(true); return }
+        // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；
+        // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了
+        web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->
+            val desc = r?.trim('"').orEmpty()
+            if (desc.isNotEmpty() && r != "null") {
+                android.util.Log.i("kimbox", "back: closed web overlay $desc")
+                return@evaluateJavascript
+            }
+            if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
+        }
+    }
+```
+
+说明：
+- 必须连同 `openOfficialSettings` / `settingsMenuRow` / `handleBackPressed` 3 个门面方法及门面 `onPageFinished` 里的 `DesktopSettingsCompat.onPageFinished(webView, url)` 一行一起删，漏删任一处都会编译失败。
+- 拆后 `UpstreamCompat.onPageFinished` 内仍剩 `KeyboardSwipeCompat.onPageFinished(webView, url)`（问题 1 未拆），所以**保留** `UpstreamCompat.onPageFinished` 方法与 `MainActivity`/`RemoteControlActivity` 两处挂点不动；`SettingsBridgeIssue36Test.kt` 因引用已删的问题 3 门面方法而整文件删除。
+- 若问题 1 也要一起拆，用 `remove_problem_3_then_1` 自动把已清空的门面 `onPageFinished` 与两处 Activity 挂点一次收敛干净。
 
 ### 只拆问题 2 的临时「本地假切换」部分（官方已含 #6959；保留 `OfficialRcDevice` 长期路由）
 
-这是最稳的最小改法：`when` 表达式保持穷尽、`DeviceRouteTest` 无需改动、`DeviceSwitchCompat`/`cleanLocalRoute` 保留不报错：
+对应 manifest profile `remove_problem_2_local_fake_only`：
 
-1. 在 `UpstreamCompat.kt` 的 `shouldOverrideUrlLoading` 中把：
-   ```kotlin
-               is DeviceNav.LocalFakeDevice -> {
-                   DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, false, true)
-                   true
-               }
-   ```
-   替换为：
-   ```kotlin
-               is DeviceNav.LocalFakeDevice -> false
-   ```
-2. 删除 `UpstreamCompat.kt` 里的整个 `onVisitedHistoryChanged` 方法：
-   ```kotlin
-       @JvmStatic
-       fun onVisitedHistoryChanged(
-           activity: Activity,
-           webView: WebView,
-           url: String?,
-           dark: Boolean,
-       ) {
-           url ?: return
-           val nav = DeviceRoute.classify(url, KimiState.port) as? DeviceNav.LocalFakeDevice ?: return
-           val committed = DeviceRoute.classify(webView.url.orEmpty(), KimiState.port) as? DeviceNav.LocalFakeDevice ?: return
-           if (committed.deviceId != nav.deviceId) return
-           DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, true, true)
-       }
-   ```
-3. 删除 `MainActivity.kt` 的整个 `doUpdateVisitedHistory` override（按《整目录一次拆净》→ 第 3 步 → 第 4 小项）。保留 `shouldOverrideUrlLoading` 前置分支（供 `OfficialRcDevice` 使用）。
-4. **保留** `DeviceRoute.kt`、`DeviceSwitchCompat.kt`、`tests/com/kimbox/upstreamcompat/DeviceRouteTest.kt`（`OfficialRcDevice` 分支仍依赖前两者；`DeviceRouteTest` 只测纯函数分类与原样拼接，照常通过）。不要只删 `DeviceSwitchCompat.kt` 却留 `OfficialRcDevice` 分支——那会在 `DeviceSwitchCompat.openRemote` 处编译失败。
+**删除 1 个路径**（`deleteFile` / `deleteDirectory`）：
+
+- `upstream-compat/tests/com/kimbox/DeviceSwitchIssue36Test.kt`
+
+**1. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p2 local branch disabled**
+将以下原文：
+
+```kotlin
+            is DeviceNav.LocalFakeDevice -> {
+                DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, false, true)
+                true
+            }
+```
+替换为：
+
+```kotlin
+            is DeviceNav.LocalFakeDevice -> false
+```
+
+**2. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p2 remove facade onVisitedHistoryChanged**
+删除以下精确文本：
+
+```kotlin
+    @JvmStatic
+    fun onVisitedHistoryChanged(
+        activity: Activity,
+        webView: WebView,
+        url: String?,
+        dark: Boolean,
+    ) {
+        url ?: return
+        val nav = DeviceRoute.classify(url, KimiState.port) as? DeviceNav.LocalFakeDevice ?: return
+        val committed = DeviceRoute.classify(webView.url.orEmpty(), KimiState.port) as? DeviceNav.LocalFakeDevice ?: return
+        if (committed.deviceId != nav.deviceId) return
+        DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, true, true)
+    }
+```
+
+**3. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p2 remove MA doUpdateVisitedHistory**
+删除以下精确文本：
+
+```kotlin
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)
+            }
+```
+
+已知局限（如实说明）：`LocalFakeDevice -> false` 是停用入口而非删除分类器——`DeviceRoute`/`DeviceSwitchCompat`/`cleanLocalRoute` 代码保留在仓内成为低活跃代码（供 `OfficialRcDevice` 分支继续使用的类与方法一并保留），`DeviceRouteTest`（7 项纯分类器测试）保留并照常通过；`DeviceSwitchIssue36Test.kt`（10 项）含本地假切换拉起远控的行为断言，停用后会失败，故在本 profile 删除。
 
 ### 整组拆问题 2（临时本地假切换 + 官方链接进内置远控页都不要）
 
-1. 删除 3 个文件：
-   - `android/com/kimbox/upstreamcompat/DeviceRoute.kt`
-   - `android/com/kimbox/upstreamcompat/DeviceSwitchCompat.kt`
-   - `tests/com/kimbox/upstreamcompat/DeviceRouteTest.kt`
-2. 删除 `UpstreamCompat.kt` 中的 `shouldOverrideUrlLoading` 与 `onVisitedHistoryChanged` 两个完整方法，以及顶部不再使用的 `import com.kimbox.KimiState`（若 `import android.webkit.WebView` 已无其他方法使用也可删，非必须）。
-3. 还原 `MainActivity.kt` 两处挂点：按《整目录一次拆净》→ 第 3 步 → **第 2 小项**（删 `shouldOverrideUrlLoading` 里的 `UpstreamCompat.shouldOverrideUrlLoading` 前置 `if`）和 **第 4 小项**（删整个 `doUpdateVisitedHistory`）。注意不是「上游状态」表的第 2、4 行，也不是本节「只拆问题 2」段落。
-4. 拆后效果提醒：引擎升到含 #6959 的版本后，本地页点「切换」会跳官方 `code-rc` 绝对地址，被 `MainActivity` 原有外链策略交给**系统外部浏览器**打开（见上文《问题 2 拆除后的产品取舍》）。
+对应 manifest profile `remove_problem_2_entirely`：
 
-### 只拆问题 5（默认工作区自动登记并信任）
+**删除 4 个路径**（`deleteFile` / `deleteDirectory`）：
 
-不依赖问题 1/2/3 是否保留，独立可编译：
+- `upstream-compat/android/com/kimbox/upstreamcompat/DeviceRoute.kt`
+- `upstream-compat/android/com/kimbox/upstreamcompat/DeviceSwitchCompat.kt`
+- `upstream-compat/tests/com/kimbox/upstreamcompat/DeviceRouteTest.kt`
+- `upstream-compat/tests/com/kimbox/DeviceSwitchIssue36Test.kt`
 
-1. 删除 3 个文件：
-   - `android/com/kimbox/upstreamcompat/WorkspaceTrustCompat.kt`
-   - `tests/com/kimbox/upstreamcompat/WorkspaceTrustCompatTest.kt`
-   - `WORKSPACE-TRUST.md`
-2. 在 `KimiService.kt` 的 `startKimiLoop()` 中，把下面这段连续 6 行：
-   ```kotlin
-               if (token != null) {
-                   currentToken = token
-                   com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(applicationContext, port, token) { !stopped && process === p && p.isAlive }
-               }
-               val engineUiReady = com.kimbox.upstreamcompat.WorkspaceTrustCore.shouldPublishEngineUi(token != null, stopped, process === p, p.isAlive)
-               if (engineUiReady) {
-   ```
-   整段替换回 HEAD 原文这两行（`currentToken = token` 与下方 `else`、循环尾清理/重启逻辑均保持 HEAD 原样，无新增 import 需清理）：
-   ```kotlin
-               if (token != null) {
-                   currentToken = token
-   ```
+**1. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p2 remove facade shouldOverrideUrlLoading**
+删除以下精确文本：
 
-3. 在 `UpstreamCompat.kt` 中删除整个 `ensureDefaultWorkspaceTrusted` 方法：
-   ```kotlin
-       @JvmStatic
-       fun ensureDefaultWorkspaceTrusted(
-           context: Context,
-           port: Int,
-           token: String,
-           isEngineAlive: () -> Boolean = { true },
-       ): Boolean {
-           return WorkspaceTrustCompat.ensureDefaultWorkspaceTrusted(context, port, token, isEngineAlive)
-       }
-   ```
-   可顺手删除顶部 `import android.content.Context`（不删也只是未使用 import 警告，不影响编译）。
-4. 拆后效果：代码不再自动登记/信任默认工作区；上游已写入的 `workspace-trust` 记录会保留（合法上游数据，无副作用）。官方未修复前新装设备会回到手动「添加项目 + 信任此项目」。若需撤销已写入的信任，可用官方 `POST /api/v1/workspaces/{workspace_id}/untrust`。
+```kotlin
+    @JvmStatic
+    fun shouldOverrideUrlLoading(
+        activity: Activity,
+        webView: WebView,
+        url: String,
+        isMainFrame: Boolean,
+        dark: Boolean,
+    ): Boolean {
+        if (!isMainFrame) return false
+        return when (val nav = DeviceRoute.classify(url, KimiState.port)) {
+            is DeviceNav.LocalFakeDevice -> {
+                DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, false, true)
+                true
+            }
+            is DeviceNav.OfficialRcDevice -> {
+                DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, nav.originHost, dark, false, false, nav.safeQuery)
+                true
+            }
+            null -> false
+        }
+    }
+```
+
+**2. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p2 remove facade onVisitedHistoryChanged**
+删除以下精确文本：
+
+```kotlin
+    @JvmStatic
+    fun onVisitedHistoryChanged(
+        activity: Activity,
+        webView: WebView,
+        url: String?,
+        dark: Boolean,
+    ) {
+        url ?: return
+        val nav = DeviceRoute.classify(url, KimiState.port) as? DeviceNav.LocalFakeDevice ?: return
+        val committed = DeviceRoute.classify(webView.url.orEmpty(), KimiState.port) as? DeviceNav.LocalFakeDevice ?: return
+        if (committed.deviceId != nav.deviceId) return
+        DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, true, true)
+    }
+```
+
+**3. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p2 remove MA shouldOverrideUrlLoading hook**
+删除以下精确文本：
+
+```kotlin
+                if (UpstreamCompat.shouldOverrideUrlLoading(this@MainActivity, view, u.toString(), request.isForMainFrame, palette.dark)) {
+                    return true
+                }
+```
+
+**4. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p2 remove MA doUpdateVisitedHistory**
+删除以下精确文本：
+
+```kotlin
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)
+            }
+```
+
+说明：保留 `UpstreamCompat.kt` 里其他问题的方法（未使用的 `import com.kimbox.KimiState` 若残留只是编译警告，不影响编译；也可顺手删除）。拆后引擎升到含 #6959 的版本后，本地页点「切换」会跳官方 `code-rc` 绝对地址，被 `MainActivity` 原有外链策略交给**系统外部浏览器**打开（见上文《问题 2 拆除后的产品取舍》）。
+
+### 只拆问题 5（默认工作区自动登记、信任与撤销/恢复）
+
+对应 manifest profile `remove_problem_5_only`。因为 P2-3 在 `KimiService`、`MainActivity` 与 `UpstreamCompat` 门面新增了开关/撤销/恢复/提示挂点，**必须完整执行下面全部 17 个操作**（不是只删 `startKimiLoop` 一处），删除 `WorkspaceTrustCompat.kt` 后任何遗漏都会导致编译失败：
+
+**删除 5 个路径**（`deleteFile` / `deleteDirectory`）：
+
+- `upstream-compat/android/com/kimbox/upstreamcompat/WorkspaceTrustCompat.kt`
+- `upstream-compat/tests/com/kimbox/upstreamcompat/WorkspaceTrustCompatTest.kt`
+- `upstream-compat/tests/com/kimbox/WorkspaceTrustIssue36Test.kt`
+- `upstream-compat/tests/com/kimbox/WorkspaceTrustSettingsIssue36Test.kt`
+- `upstream-compat/WORKSPACE-TRUST.md`
+
+**1. `android/app/src/main/java/com/kimbox/KimiService.kt` — p5 remove KimiService trust action constants**
+删除以下精确文本：
+
+```kotlin
+        // 设置页手动恢复/撤销默认工作区信任（不重启引擎，复用当前进程 token）
+        const val ACTION_TRUST_WORKSPACE = "com.kimbox.action.TRUST_WORKSPACE"
+        const val ACTION_UNTRUST_WORKSPACE = "com.kimbox.action.UNTRUST_WORKSPACE"
+```
+
+**2. `android/app/src/main/java/com/kimbox/KimiService.kt` — p5 remove KimiService when trust branch**
+删除以下精确文本：
+
+```kotlin
+        when (intent?.action) {
+            ACTION_TRUST_WORKSPACE -> triggerDefaultWorkspaceTrust()
+            ACTION_UNTRUST_WORKSPACE -> revokeDefaultWorkspaceTrust()
+        }
+```
+
+**3. `android/app/src/main/java/com/kimbox/KimiService.kt` — p5 remove KimiService trust helper functions**
+删除以下精确文本：
+
+```kotlin
+    /** 手动恢复开关后，若当前引擎已就绪则在后台线程立即补做信任；否则留待下次引擎启动生效。 */
+    private fun triggerDefaultWorkspaceTrust() {
+        val port = KimiState.port ?: return
+        val token = currentToken ?: return
+        val p = process ?: return
+        if (!KimiState.running || !p.isAlive) return
+        Thread {
+            com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(
+                applicationContext, port, token
+            ) { !stopped && process === p && p.isAlive }
+        }.start()
+    }
+
+    /** 手动撤销默认工作区信任：core 先 fail-closed 落盘撤销标记，再请求引擎撤销；引擎未运行时仅关开关保底。 */
+    private fun revokeDefaultWorkspaceTrust() {
+        val port = KimiState.port
+        val token = currentToken
+        val p = process
+        if (port == null || token == null || p == null || !p.isAlive || !KimiState.running) {
+            com.kimbox.upstreamcompat.UpstreamCompat.setAutoTrustEnabled(applicationContext, false)
+            return
+        }
+        Thread {
+            com.kimbox.upstreamcompat.UpstreamCompat.untrustDefaultWorkspace(
+                applicationContext, port, token
+            ) { !stopped && process === p && p.isAlive }
+        }.start()
+    }
+```
+
+**4. `android/app/src/main/java/com/kimbox/KimiService.kt` — p5 restore KimiService startKimiLoop inline engineUiReady**
+将以下原文：
+
+```kotlin
+            if (token != null) {
+                currentToken = token
+                com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(applicationContext, port, token) { !stopped && process === p && p.isAlive }
+            }
+            val engineUiReady = com.kimbox.upstreamcompat.WorkspaceTrustCore.shouldPublishEngineUi(token != null, stopped, process === p, p.isAlive)
+            if (engineUiReady) {
+```
+替换为：
+
+```kotlin
+            if (token != null) {
+                currentToken = token
+            }
+            val engineUiReady = token != null && !stopped && process === p && p.isAlive
+            if (engineUiReady) {
+```
+
+**5. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p5 remove MainActivity settings autoTrust row**
+删除以下精确文本：
+
+```kotlin
+            run {
+                val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)
+                val optOut = UpstreamCompat.isUserOptOut(this)
+                val effectiveOn = autoTrust && !optOut
+                val sub = when {
+                    optOut && autoTrust -> "已检测到撤销信任，后续启动不再擅自改回 · 点此恢复"
+                    !autoTrust -> "已关闭 · 默认工作目录需在网页里手动信任"
+                    else -> "信任自带 workspace 目录（会加载其中 MCP 与权限规则）"
+                }
+                Ui.row(this, p, "✓", "自动信任默认工作区", sub,
+                    inCard = true, trailing = null,
+                    trailingView = Ui.pill(this, p,
+                        if (effectiveOn) "已开启" else if (optOut && autoTrust) "已暂停" else "已关闭",
+                        if (effectiveOn) p.ok else p.sub, showDot = true)) {
+                    showWorkspaceTrustDialog()
+                }
+            },
+```
+
+**6. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p5 remove MainActivity showWorkspaceTrustDialog**
+删除以下精确文本：
+
+```kotlin
+
+    private fun showWorkspaceTrustDialog() {
+        val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)
+        val optOut = UpstreamCompat.isUserOptOut(this)
+        val stateText = when {
+            optOut && autoTrust -> "当前状态：已因手动撤销信任而暂停（重启引擎也不会擅自改回）"
+            !autoTrust -> "当前状态：已关闭自动信任"
+            else -> "当前状态：已开启自动信任"
+        }
+        val msg = "仅自动登记并信任 App 自带的默认工作目录 Android/data/com.kimbox/files/workspace" +
+            "（跳过符号链接、只请求 127.0.0.1、不跟随重定向）。不会关闭全局 workspace.requireTrust，" +
+            "也不会设置 KIMI_CODE_TRUST_WORKSPACE，其他目录仍需在网页里手动信任。\n\n" +
+            "注意：目录一旦被信任，Kimi Code 会加载其中的项目级 .mcp.json、.kimi-code/mcp.json、" +
+            ".kimi-code/local.toml 权限规则与项目说明。可先在「本机终端」用 ls -la 和 cat 检查这些文件。\n\n" + stateText
+        val b = AlertDialog.Builder(this)
+            .setTitle("自动信任默认工作区")
+            .setMessage(msg)
+            .setNegativeButton("取消", null)
+        if (autoTrust && !optOut) {
+            b.setPositiveButton("关闭自动信任") { _, _ ->
+                UpstreamCompat.setAutoTrustEnabled(this, false)
+                Toast.makeText(this, "已关闭默认工作区自动信任", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            b.setPositiveButton("开启并恢复信任") { _, _ ->
+                UpstreamCompat.setAutoTrustEnabled(this, true)
+                try {
+                    startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_TRUST_WORKSPACE))
+                } catch (_: Exception) {}
+                Toast.makeText(this, "已恢复自动信任；引擎运行中会立即补做信任", Toast.LENGTH_SHORT).show()
+            }
+        }
+        b.setNeutralButton("撤销当前信任") { _, _ ->
+            AlertDialog.Builder(this)
+                .setTitle("撤销当前工作区信任？")
+                .setMessage("将立即撤销默认工作目录的持久化信任并记录撤销标记（之后不会再被自动信任改回，除非你手动开启并恢复）。")
+                .setPositiveButton("撤销信任") { _, _ ->
+                    try {
+                        startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_UNTRUST_WORKSPACE))
+                    } catch (_: Exception) {}
+                    Toast.makeText(this, "已提交撤销信任请求", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+        b.show()
+    }
+```
+
+**7. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p5 remove MainActivity poller first-trust toast**
+删除以下精确文本：
+
+```kotlin
+                if (UpstreamCompat.consumeFirstTrustNotice(this@MainActivity)) {
+                    Toast.makeText(this@MainActivity, "已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 维护中关闭或撤销）", Toast.LENGTH_LONG).show()
+                }
+```
+
+**8. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p5 remove UpstreamCompat 8 WorkspaceTrust facade methods**
+删除以下精确文本：
+
+```kotlin
+
+    @JvmStatic
+    fun ensureDefaultWorkspaceTrusted(
+        context: Context,
+        port: Int,
+        token: String,
+        isEngineAlive: () -> Boolean = { true },
+    ): Boolean {
+        return WorkspaceTrustCompat.ensureDefaultWorkspaceTrusted(context, port, token, isEngineAlive)
+    }
+
+    @JvmStatic
+    fun isAutoTrustEnabled(context: Context): Boolean = WorkspaceTrustCompat.isAutoTrustEnabled(context)
+
+    @JvmStatic
+    fun setAutoTrustEnabled(context: Context, enabled: Boolean) {
+        WorkspaceTrustCompat.setAutoTrustEnabled(context, enabled)
+    }
+
+    @JvmStatic
+    fun isUserOptOut(context: Context): Boolean = WorkspaceTrustCompat.isUserOptOut(context)
+
+    @JvmStatic
+    fun consumeFirstTrustNotice(context: Context): Boolean = WorkspaceTrustCompat.consumeFirstTrustNotice(context)
+
+    @JvmStatic
+    fun untrustDefaultWorkspace(
+        context: Context,
+        port: Int,
+        token: String,
+        isEngineAlive: () -> Boolean = { true },
+    ): Boolean {
+        return WorkspaceTrustCompat.untrustDefaultWorkspace(context, port, token, isEngineAlive)
+    }
+
+    @JvmStatic
+    fun getLastOutcome(context: Context): String = WorkspaceTrustCompat.getLastOutcome(context)
+
+    @JvmStatic
+    fun getLastDurationMs(context: Context): Long = WorkspaceTrustCompat.getLastDurationMs(context)
+```
+
+**9. `upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt` — p5 remove unused Context import in UpstreamCompat**
+删除以下精确文本：
+
+```kotlin
+import android.content.Context
+```
+
+**10. `README.md` — p5 remove root README defaultTrust section**
+删除以下精确文本：
+
+```kotlin
+- **默认工作区自动信任与撤销（边界与开关明示）**：
+  - 自动范围严格限定为 App 自带的唯一默认目录 `Android/data/com.kimbox/files/workspace`（优先 `getExternalFilesDir`，回退 `filesDir`）：拒绝根路径 `/`、跳过符号链接、只向 `127.0.0.1` 引擎端口发请求、不跟随重定向，不修改全局 `workspace.requireTrust`、不设置 `KIMI_CODE_TRUST_WORKSPACE`，也不需要 root。其他自加目录仍需在网页里手动信任。
+  - 信任意味着什么：目录被信任后，KCC 会加载其中的项目级 `.mcp.json`、`.kimi-code/mcp.json`、`.kimi-code/local.toml` 权限规则与项目说明。该目录位于外部应用私有存储（旧存储策略或用户授予存储权限场景下可写面更大），不要在未检查的情况下把来路不明的项目文件放进 `workspace/`。可在「本机终端」用 `ls -la` / `cat` 查看上述配置文件。
+  - 开关、撤销与恢复：原生设置「维护 → 自动信任默认工作区」提供自动信任开关、「开启并恢复信任」（手动恢复按钮，引擎运行中无需重启即后台立即补做信任）以及「撤销当前信任」（先落盘撤销标记再调官方 `POST /api/v1/workspaces/{id}/untrust`；引擎未运行时保底关闭自动开关）。上游撤销信任直接删除信任记录文件、本身不写“曾撤销”墓碑，因此 App 在曾确认该路径已自动/手动信任（`everAutoTrusted` + `observedRoot`）的前提下，若后续启动通过 HTTP 200 明确读到 `trusted=false`（网络异常/超时绝不误判），会持久化 `userOptOut` 撤销标记，后续启动不再擅自改回（等价于尊重 `/untrust`/untrust 撤销语义）。若用户在官方 UI 手动重新信任，上游信任本身已立即生效；App 在恢复自动管理（点「开启并恢复信任」或开启开关）前保持暂停写入状态，不再自动改动。
+  - 首次轻提示与启动预算：首次自动信任写入并复核成功后只弹一次轻量 Toast 告知已信任及会加载的配置类型（设置项中仍可随时关闭）。自动登记/信任在服务后台线程、WebView 加载 URL 前执行（避免前端先缓存 `trusted=false` 或闪出信任弹窗），总预算上限约 8s（单次 connect ≤1.5s、read ≤3s，退避切片 ≤100ms 检查进程活性与开关/撤销状态）；超时/预算耗尽只记录 `outcome`/`elapsedMs`/`attempts` 并返回 `false`，不影响后续 `engineUiReady` 判定——只要 token 与进程仍健康就照常发布 UI，引擎子进程不会被杀也不被无限阻塞。
+```
+
+**11. `README.md` — p5 update root README tree block without p5 mention**
+将以下原文：
+
+```kotlin
+
+upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目录（键盘滑光标护栏、
+                             #   本地假设备切换与官方 code-rc 链接进内置远控、手机叠层完整设置、
+                             #   可撤销的默认工作区自动信任）。官方修复后按 upstream-compat/README.md 拆除
+```
+替换为：
+
+```kotlin
+
+upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目录（键盘滑光标护栏、
+                             #   本地假设备切换与官方 code-rc 链接进内置远控、手机叠层完整设置）。
+                             #   官方修复后按 upstream-compat/README.md 拆除
+```
+
+**12. `README.md` — p5 update root README tech bullet without p5 item**
+将以下原文：
+
+```kotlin
+
+- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置「模型」分组「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`；④ 引擎就绪后、WebView 加载前经官方 REST 登记 App 默认 `workspace/` 工作区并自动信任（只信任该目录，不改全局 `workspace.requireTrust`、不设 `KIMI_CODE_TRUST_WORKSPACE`；持久化尊重用户撤销 opt-out，支持设置页开关/恢复/撤销与首次一次性提示）。
+```
+替换为：
+
+```kotlin
+
+- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置「模型」分组「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`。
+```
+
+拆后说明：
+- 代码不再自动登记/信任默认工作区，也不再响应设置页的信任/撤销 Action；上游已写入的 `$KIMI_CODE_HOME/workspace-trust/` 信任记录与 catalog 工作区记录属于合法上游数据，保留不删（如需撤销信任可在上游 UI/接口执行 untrust）。
+- App 私有 SharedPreferences 文件 `kimipocket_upstream_compat.xml` 里的 `workspace_trust.*` 键留在设备私有数据目录，代码删除后不再被读取，无副作用（卸载 App 或清除应用数据即消失）。
+- `startKimiLoop` 里的 `engineUiReady` 恢复为内联 `token != null && !stopped && process === p && p.isAlive`（不再经过 `WorkspaceTrustCore.shouldPublishEngineUi`），引擎就绪发布语义不变。
 
 ## 验证与真机未测边界
 
-本机（Linux + JVM/Robolectric + 真实 KCC 2.11.0 引擎 + Chromium Playwright）已验证，**口径严格分三层，不混算**：
+以下按「默认无 `-I` 套件」「私有 opt-in 回放」「干净 `/tmp` 副本拆除矩阵」三层口径分开报告，不混算。
 
-### 1. 补丁自带、下游可直接复现的仓内测试（97 项）
+### 1. 默认无 `-I` 仓内测试与静态门禁（全部公开确定性，0 skipped）
 
-- 由 `android/app/src/test` **76 项**（含 `ChatTranscriptTest` 15、`TextPackageTest` 11 等）与本目录挂入的 `upstream-compat/tests` **21 项**（`DeviceRouteTest` 7 + `WorkspaceTrustCompatTest` 14）组成。
-- 在干净 `HEAD`（`git archive HEAD`）+ 补丁、**不带任何仓库外测试脚手架、无 `signing.properties`** 的目录中执行 `./gradlew testDebugUnitTest lintDebug assembleRelease`：97 项全过（0 失败 0 跳过），lint 为 **`0 errors, 16 warnings`**（与 HEAD 基线一致），unsigned release APK 打包成功。
+- 默认 `:app:testDebugUnitTest`（不带 `-I`、不带 `-P`、不带 `--tests`）：**245 tests / 0 failures / 0 errors / 0 skipped**（32 个测试类 XML）。其中包含 `app/src/test` 的全部自有测试与 `upstream-compat/tests` 挂入 test sourceSet 的测试（纯 JVM `DeviceRouteTest` 7 + `WorkspaceTrustCompatTest` 29，以及 4 个 Robolectric 类 `DeviceSwitchIssue36Test` 10 + `SettingsBridgeIssue36Test` 5 + `WorkspaceTrustIssue36Test` 13 + `WorkspaceTrustSettingsIssue36Test` 3）。
+- 4 个引用 `UpstreamCompat` / 上游兼容类的 Robolectric 测试放在 `upstream-compat/tests/com/kimbox/` 而非 `app/src/test`：正常 CI（无 `-I`）直接覆盖它们；拆除对应上游补丁时由 profile 一并 `deleteFile`，不会在 `app/src/test` 留下对已删门面/类的编译引用。
+- `app/src/test` 下其余纯 App 测试（`AppVersionTest`、`EngineRecoveryIssue36Test`、`RuntimeInstallerIntegrityTest`、`ShareFlowTest` 等）在**所有 8 个拆除 profile 中全部保留并实跑通过**。
+- `:app:lintDebug`：基线实测 **0 errors, 17 warnings**（单拆 5 与整拆 profile 同步加跑 `lintDebug` 结果见下表）。P2-6 资产完整性门禁只挂在 `preReleaseBuild` 上：`testDebugUnitTest` 与 `lintDebug` 完全不受门禁影响；若在无 `.pkg` 的 assetless 源码包上跑 `assembleRelease`，需显式传 `-PallowMissingRuntimeAssets=true`（等价 `--allow-missing-only`，只放行缺失包，**错误哈希仍拒绝打包**）。
+- 非 Gradle 基线（冻结工作树实测）：`test_p26_asset_integrity.py` **26/26 OK**；OAuth 护栏 Node 测试带 KCC 2.11.0 bundle **8/8 pass**、不带 bundle **7/7 pass**；deb hooks `run-hook-tests.sh` **127/127 通过（0 失败 0 跳过）**。
 
-### 2. 本地仓库外脚手架扩展测试（67 项，不进补丁）
+### 2. 仓外私有样本 opt-in 回放（不进 git、不进默认套件）
 
-- 开发机本地仓库外脚手架中的 Robolectric/JVM 测试 8 个类共 **67 项**（`ChatArchiveIssue36Test` 3、`DeviceSwitchIssue36Test` 10、`RealWeChat12VerifyTest` 12 包回放 1、`SettingsBridgeIssue36Test` 5、`ShareFlowTest` 11、`TextStagingIssue36Test` 15、`UiPreviewTest` 9、`WorkspaceTrustIssue36Test` HTTP/安全边界 13），**仅本地验证用，不随补丁发布**（含本机私有样本路径）。
-- 工作树 `./gradlew testDebugUnitTest lintDebug assembleRelease`（挂入上述外部源码）合计 **164 项全过（97 + 67，0 失败 0 跳过）**，lint `0 errors, 16 warnings`。
+- 仓外 `work/integration`（通过 `-I work/integration.gradle` 显式挂载）现只剩 2 个私有 opt-in 测试类：`RealWeChat12VerifyTest`（12 个真实微信导出包回放，1 项）与 `ChatArchivePrivateSamplesVerifyTest`（本地私有样本回放，1 项）。
+- 二者都需要本机私有 zip 数据，默认故意 fail-closed 不跳过；冻结前 lead 以显式参数运行实测 **2/2 PASS、0 skipped**。它们不含在默认 `testDebugUnitTest` 中，也不写入 `manifest.json` 的 `deleteFile`（避免对不存在的路径做无谓断言），因此下表 `N_base` 不含它们。
 
-### 3. 干净副本整拆与单拆矩阵（9 个场景，真实 Gradle 编译验证）
+### 3. 干净 `/tmp` 副本拆除矩阵（基线 + 8 个 profile，真实 Gradle 编译与测试）
 
-每个场景均从 `git archive HEAD` 全新解包 + 应用补丁，按《只拆…》/《整目录一次拆净》对应删除文件与代码块，再执行真实 `./gradlew`（脚本断言各场景单测数精确等于预期值、0 失败）：
+全部在 `/tmp` 独立副本（从冻结工作树 `cp` 快照、排除 `build`/`.gradle`、非 git 工作树）中串行执行，统一包裹 `flock /tmp/issue36-gradle.lock` 与 `--no-daemon -Dkotlin.incremental=false -Dkotlin.compiler.execution.strategy=in-process --max-workers=2 --no-parallel --offline --no-build-cache --rerun-tasks`（不跑 `assembleRelease`，不碰主工作树构建目录与真机；禁用全局构建缓存并强制重跑，防止已删测试源码对应的旧 `.class` 从 Gradle build cache 复活）。每个 profile 执行前清空旧 JUnit XML 输出目录，测试数由 `build/test-results/testDebugUnitTest/TEST-*.xml` 实际汇总；每次 `--apply` 后立即运行 `--check-removed` 验证零残留。
 
-| 场景 | Gradle 任务 | 单测结果与关键静态断言 |
-| --- | --- | --- |
-| `clean_self_contained` | `testDebugUnitTest lintDebug assembleRelease` | 97 项全过；lint `0 errors, 16 warnings`；无 `signing.properties` 打包通过；补丁文件与工作树逐字节一致 |
-| `remove_all_5_steps` | `testDebugUnitTest assembleRelease` | 保留的自有永久修复测试 **76 项**全过；`MainActivity.kt`、`RemoteControlActivity.kt`、`KimiService.kt`、`android/app/build.gradle.kts` 与 `HEAD` **逐字节一致**；根 README 无 upstream 补丁残留；`assembleRelease` 通过 |
-| `remove_problem_1_only` | `testDebugUnitTest` | 97 项全过；键盘护栏单独移除，其余保留 |
-| `remove_problem_3_only` | `testDebugUnitTest` | 97 项全过；完整设置单独移除，`UpstreamCompat.onPageFinished` 仍为键盘保留 |
-| `remove_problem_2_local_fake_only` | `testDebugUnitTest` | 97 项全过；本地假切换停用，`OfficialRcDevice` 与 `DeviceRouteTest` 保留 |
-| `remove_problem_2_entirely` | `testDebugUnitTest` | 90 项全过（97 减 `DeviceRouteTest` 7 项）；问题 2 整组拆净 |
-| `remove_problem_1_then_3_sequentially` | `testDebugUnitTest` | 97 项全过；先拆 1 再拆 3 后 `MainActivity` 无 `UpstreamCompat.onPageFinished`，远控页恢复 HEAD 原样 |
-| `remove_problem_3_then_1_sequentially` | `testDebugUnitTest` | 97 项全过；先拆 3 再拆 1 同样收敛到仅剩问题 2 与问题 5 |
-| `remove_problem_5_only` | `testDebugUnitTest assembleRelease` | 83 项全过（97 减 `WorkspaceTrustCompatTest` 14 项）；`KimiService.kt` 恢复为与 `HEAD` 逐字节一致；`assembleRelease` 通过 |
+| 场景 | Gradle 任务 | 实测测试数（类数与公式） | 失败/错误/跳过 | Lint | 清单与残留核验 |
+| --- | --- | --- | --- | --- | --- |
+| `baseline`（未拆） | `testDebugUnitTest lintDebug` | 245 / 32 类（公式基准 `N_base`） | 0/0/0 | 0 errors, 17 warnings | `--check` PASS |
+| `remove_problem_1_only` | `testDebugUnitTest` | **240**（31 类，245 - 5 = 240） | 0/0/0 | 未跑（按需可补） | apply 0 + `--check-removed` PASS |
+| `remove_problem_3_only` | `testDebugUnitTest` | **240**（31 类，245 - 5 = 240） | 0/0/0 | 未跑（按需可补） | apply 0 + `--check-removed` PASS |
+| `remove_problem_1_then_3` | `testDebugUnitTest` | **240**（31 类，245 - 5 = 240） | 0/0/0 | 未跑（按需可补） | apply 0 + `--check-removed` PASS |
+| `remove_problem_3_then_1` | `testDebugUnitTest` | **240**（31 类，245 - 5 = 240） | 0/0/0 | 未跑（按需可补） | apply 0 + `--check-removed` PASS |
+| `remove_problem_2_local_fake_only` | `testDebugUnitTest` | **235**（31 类，245 - 10 = 235） | 0/0/0 | 未跑（按需可补） | apply 0 + `--check-removed` PASS |
+| `remove_problem_2_entirely` | `testDebugUnitTest` | **228**（30 类，245 - 17 = 228） | 0/0/0 | 未跑（按需可补） | apply 0 + `--check-removed` PASS |
+| `remove_problem_5_only` | `testDebugUnitTest` `lintDebug` | **200**（29 类，245 - 45 = 200） | 0/0/0 | 0 errors, 17 warnings | apply 0 + `--check-removed` PASS |
+| `remove_all_5_steps` | `testDebugUnitTest` `lintDebug` | **178**（26 类，245 - 67 = 178） | 0/0/0 | 0 errors, 17 warnings | apply 0 + `--check-removed` PASS |
+
+原子预检负例实测：在 `/tmp` 副本清单里故意破坏最后一个 `replaceOnce` 锚点后执行 `--apply remove_all_5_steps`，脚本返回退出码 `2` 并打印 `APPLY FAILED (no files modified)`，目标目录全部文件 SHA-256 前后逐一比对**完全相等**（0 文件被改动）。另已实测两个组合 profile `remove_problem_1_then_3` 与 `remove_problem_3_then_1` 的最终文件修改集/删除集完全一致。`remove_all_5_steps` 后原生文件保留 P0/P1/P2 自有改动（不与 `HEAD` 逐字节一致），但 `UpstreamCompat`/`upstreamcompat` 符号与 `upstream-compat/` 目录、Gradle sourceSet、根 `README.md` 5 处说明均 0 残留。
 
 ### 4. 专项验证脚本与真引擎 A/B
 
@@ -397,11 +1111,33 @@ rg -n "upstreamcompat|UpstreamCompat|upstream-compat" android/app/src android/ap
 
 - `keyboard_swipe_verify.cjs`（问题 1，已在最终代码重跑 PASS）在 `--enable-spatial-navigation` 下复现无护栏焦点逃逸；验证连发/越界钳制、Shift 扩选、修饰键、**无组合静音状态（即使 IME 漏发 `compositionend` 且目标节点脱离 DOM 也不会卡住护栏）**，以及 **CDP `Input.imeSetComposition` 真组合态回归 A–E**：A 30 右（`compositionend=0`/`focusout=0`，随后 `insertText('你好')` 精确得 `abcdefghij你好`、全程仅 1 次 `compositionend`）、B `insertText` 上屏后立即 20 右（精确 `abcdefghij你好`）、C 组合中 20 左（文本保持、`compositionend=0`/`focusout=0`）、D 组合串内 `selectionStart=2` 左 3 次后 `insertText('CD')` 再 20 右（精确 `abcdefghijCD`、后续文本不变）、E 预编辑选区 `[0,3)` 3 右后 `insertText('你好')`（精确 `abcdefghij你好`）；无护栏对照同样逃逸到按钮。复杂 ProseMirror 文档与原生的正反向光标轨迹 0 差异（含跨段落 1 步跨过、字素簇不拆分、SPA `pushState` 后护栏仍有效）；脚本清理项（端口关闭、`server.token` 先删、临时 HOME 删除、进程退出码）全过。
 - `desktop_settings_verify.cjs`（问题 3）在真实 KCC 2.11.0 引擎验证 `RESULT: PASS (10/10 checks)`（含只关 `.m-pref-sheet` 不动其他底部弹层草稿的 `6b` 检查，以及 **已过期 back deadline 返回 `''` 且不关闭设置/无 Esc 副作用、未过期 deadline 正常 `close-settings`**），引擎 stdout/stderr 丢弃不落盘、`results.json` 所有字符串经 `redact` 二次脱敏，token 不落 `results.json` 与 stdout/stderr，端口关闭与 `server.token` 已删除同为一项硬性检查（任一失败则整体验收失败）。
-- **纯文本入站与 TXT 打包回归**（自有功能，不进 `upstream-compat` 拆除范围）：`TextPackageTest`（11 项纯 JVM）+ `TextStagingIssue36Test`（15 项 Robolectric）+ `ChatArchiveIssue36Test`（3 项）覆盖单段原样 UTF-8 字节、多段空行拼接、非法 UTF-8 原子拒绝、`files/` 直传（URI 形状不变）与 `texts/` 成品包 Provider 边界；加固后覆盖：mtime 倒序与分享顺序相反时仍按持久化 `position` 的原始顺序（`正文→A→B`）合并；picker 渲染后点击前同名替换拒绝交付并提示重选；`TextPackage.create` 与 `ChatArchive.create` 均绑定调用方传入的首次勾选 `expectedSnapshots`（读取前/中/后与 rename 前复核 size/mtime/`fileKey` inode，ZIP 还核对实际拷贝字节数等于快照 size），即使同名替换保持相同 size 与 mtime 也因 inode 变化拒绝且不留半成品；**跨页面重绘**以 `StagingSelection` 首次勾选快照逐项 `prune`，旧 A 被同名重导后再进 B 详情不会被新页面快照认领进勾选，重绘刷新前先 `dismissSheet()` 不叠旧弹窗；**整组打包完整性单一口径**：`packable`/`textPackable`/`canPack`/`canPackText`/`packages()`/`textPackages()` 只包含 `completeBatch`（`batchSize` 非空且等于现存成员数，仅 `complete=true` 导入会写 `batchSize`）且成员数 >1 的组，残缺批次、导入不完整批次与无 `batchSize` 旧非微信批次一律只提供符合 `accept` 的散件，单选详情整组按钮也走同一过滤；散件直传前再强制 `matchesAccept`（worker 散件分支同样 `require`），ZIP-only 输入框绝不会收到残缺微信组的 `.txt`/`.jpg` 散件；过期临时文件只清实际 UUID 规则的 `.packing-<uuid>.tmp`；删除正文时 `StagingGroups.forget` 只针对「本次被删条目含正文」的批次把剩余成员私有索引标题改写为「分享文件」（原本无正文的文件组删掉普通附件仍保留原 `subject` 主题）；`StagingTooLargeException` 在界面提示具体容量上限。**已披露残余**：散件直传 `files/` URI 形状保持与 HEAD 一致，身份快照核验截至选择器交付回调，若文件在 WebView 随后延迟打开该私有 URI 前再次被替换，Provider 仍按路径打开当时文件（中转站位于 App 私有 `filesDir/staging`，其他 App 无权限写入，选择器面板为模态且新分享只编号新增、不覆盖旧名）。
+- **纯文本入站与 TXT 打包回归**（自有功能，不进 `upstream-compat` 拆除范围）：`TextPackageTest`（11 项纯 JVM）+ `TextStagingIssue36Test`（15 项 Robolectric）+ `ChatArchiveIssue36Test`（公开确定性 2 项，私有样本方法已拆至仓外 opt-in 类）覆盖单段原样 UTF-8 字节、多段空行拼接、非法 UTF-8 原子拒绝、`files/` 直传（URI 形状不变）与 `texts/` 成品包 Provider 边界；加固后覆盖：mtime 倒序与分享顺序相反时仍按持久化 `position` 的原始顺序（`正文→A→B`）合并；picker 渲染后点击前同名替换拒绝交付并提示重选；`TextPackage.create` 与 `ChatArchive.create` 均绑定调用方传入的首次勾选 `expectedSnapshots`（读取前/中/后与 rename 前复核 size/mtime/`fileKey` inode，ZIP 还核对实际拷贝字节数等于快照 size），即使同名替换保持相同 size 与 mtime 也因 inode 变化拒绝且不留半成品；**跨页面重绘**以 `StagingSelection` 首次勾选快照逐项 `prune`，旧 A 被同名重导后再进 B 详情不会被新页面快照认领进勾选，重绘刷新前先 `dismissSheet()` 不叠旧弹窗；**整组打包完整性单一口径**：`packable`/`textPackable`/`canPack`/`canPackText`/`packages()`/`textPackages()` 只包含 `completeBatch`（`batchSize` 非空且等于现存成员数，仅 `complete=true` 导入会写 `batchSize`）且成员数 >1 的组，残缺批次、导入不完整批次与无 `batchSize` 旧非微信批次一律只提供符合 `accept` 的散件，单选详情整组按钮也走同一过滤；散件直传前再强制 `matchesAccept`（worker 散件分支同样 `require`），ZIP-only 输入框绝不会收到残缺微信组的 `.txt`/`.jpg` 散件；过期临时文件只清实际 UUID 规则的 `.packing-<uuid>.tmp`；删除正文时 `StagingGroups.forget` 只针对「本次被删条目含正文」的批次把剩余成员私有索引标题改写为「分享文件」（原本无正文的文件组删掉普通附件仍保留原 `subject` 主题）；`StagingTooLargeException` 在界面提示具体容量上限。**已披露残余**：散件直传 `files/` URI 形状保持与 HEAD 一致，身份快照核验截至选择器交付回调，若文件在 WebView 随后延迟打开该私有 URI 前再次被替换，Provider 仍按路径打开当时文件（中转站位于 App 私有 `filesDir/staging`，其他 App 无权限写入，选择器面板为模态且新分享只编号新增、不覆盖旧名）。
 - **问题 5 真引擎闭环**（脚本实测记录见 `WORKSPACE-TRUST.md`）：真实 KCC 2.11.0 + 编译后的 `WorkspaceTrustCompat` 完成登记与官方信任落盘、会话 `cwd` 绑定、幂等与重启持久化；手机 UA Chromium A/B 对照确认：无补丁时新会话 chip 为「添加项目」、手动加目录后 `/trust=false` 且「信任此项目」面板遮挡输入框；打补丁后直接选中「默认工作目录 / 本地」、`/trust=true`、无信任/选目录弹窗、`.ProseMirror` 正常键入草稿。
-- 微信 12 个真实导出包回放（详见交付说明）：`type="message"` 865→867（净 +2），新增 `body_missing` 共 3 条（2 个位置），10 个非目标包 `messages.jsonl` 原始字节完全相等，`original.txt` 与 `attachments/` 不变。`runtime/` 源码本轮未改，收尾时重新实测：`node --test runtime/tests/oauth-guard.test.mjs` 汇总 `tests 5, pass 5, fail 0`（5 过 / 0 败，纠正早先误写的 7）、`bash runtime/tests/run-hook-tests.sh` 127 过 / 0 败 / 0 跳过。
+- 微信 12 个真实导出包回放（详见交付说明）：`type="message"` 865→867（净 +2），新增 `body_missing` 共 3 条（2 个位置），10 个非目标包 `messages.jsonl` 原始字节完全相等，`original.txt` 与 `attachments/` 不变。`runtime/` 源码本轮未改，收尾时重新实测：P1-1 已将 OAuth 护栏核心 `track`/`drain` 锚点与诊断 `RESPONSE`/`GRANT_HELPER` 锚点解耦（`patchBundle` 返回 `{source, diagnostics}`；状态 `guard_enabled` / `guard_enabled_no_diag` / `unsupported_engine` fail-open 并在原生 UI 红横幅告警）。冻结工作树实测 `node --test runtime/tests/oauth-guard.test.mjs`：带 `KIMBOX_TEST_BUNDLES`（KCC 2.11.0 `main.mjs`）**8 过 / 0 败**、不带 bundle **7 过 / 0 败**；`bash runtime/tests/run-hook-tests.sh` **127 过 / 0 败 / 0 跳过**。
 
-**仍需真机补测（本机模拟/Chromium 不能替代的部分）**：
+#### `.cjs` 一键运行与依赖锁定（人工 Chromium / KCC 分层，不进默认无头 CI）
+
+`tests/package.json` 与 `tests/package-lock.json` 精确锁定 `playwright-core@1.66.1`（lockfileVersion 3，含完整 integrity），`tests/run-verify.cjs` 提供环境预检与一键运行入口。**分层边界**：无头默认 CI 门禁跑 `testDebugUnitTest`（含 `app/src/test` 的全部测试，以及本目录 `tests/` 下挂入 test sourceSet 的纯 JVM 测试与上游兼容 Robolectric 测试）、OAuth Node 测试、deb 钩子测试与 `lintDebug`；下面两个 `.cjs` 依赖真实 Chrome/Chromium 与可运行的 Kimi Code 引擎（已验证基线 **KCC 2.11.0**，其他版本预检只告警不硬拦，结果由脚本行为断言判定），属于**本地/人工验证层**，不进默认 push CI 门禁。
+
+```bash
+cd upstream-compat/tests
+npm ci                           # 严格按 lockfile 安装 playwright-core 1.66.1（不会改动 lockfile）
+npm run preflight                # 环境预检：Node>=20 / playwright-core 版本 / Chrome / 4 个护栏 JS / kimi CLI 与版本
+
+npm run verify:desktop-settings  # 问题 3：自起隔离临时 HOME + 非 17234 loopback 端口的 KCC 实例，跑 10 项检查后自清理
+npm run verify:keyboard          # 问题 1：不指定 ENGINE_BASE 时自动拉起隔离临时 KCC 跑完整回归，结束校验端口与 token 清理
+npm run verify:all               # 预检通过后依次运行 desktop-settings 与 keyboard（均为自起隔离实例）
+
+# keyboard 也可挂载你自己预先启动的“隔离”引擎（两变量必须同时提供；严格校验 loopback 且拒绝 17234）：
+ENGINE_BASE=http://127.0.0.1:<port> \
+TOKEN_FILE=<隔离HOME>/.kimi-code/server.token \
+npm run verify:keyboard
+```
+
+- **可选环境变量**：`KIMI_BIN`（`kimi` CLI 二进制或 `main.mjs` 路径，默认取 `PATH` 上的 `kimi`）；`CHROME_BIN`（默认 `/usr/bin/google-chrome`）；`PLAYWRIGHT_CORE`（默认本目录 `node_modules/playwright-core`，runner 会自动以绝对路径传给两个 `.cjs`）；`SETTINGS_VERIFY_DIR`（desktop 脚本临时目录父路径）与 `KEYBOARD_VERIFY_DIR`（runner 自起键盘测试实例的临时目录父路径，默认均在系统临时目录下且拒绝仓库内路径）。
+- **安全与清理硬检查**：runner 与脚本只连 `127.0.0.1` loopback，runner 对 `ENGINE_BASE` 硬拒端口 `17234`（防误连本机生产引擎）且拒绝 URL 内嵌凭据；自起引擎使用全新 `mkdtemp` HOME 并关闭模型目录联网刷新，stdout/stderr 丢弃不落盘；结束只关闭本进程拉起的进程组，显式删除 `server.token` 并验证端口已关闭（任一不满足整趟判失败）。本地 `npm ci` 生成的 `node_modules/` 已被仓库根 `.gitignore` 忽略，不应提交。
+- **私有现场数据回放（显式 opt-in，绝不入库也不进默认 CI）**：默认 `testDebugUnitTest` 全公开确定性、0 skipped。仓外私有入口仅通过 `work/integration.gradle` 显式运行：`RealWeChat12VerifyTest`（12 个真实微信导出包回放，默认挂载本机路径，可用 `-Dkimipocket.wechat12.dir=<attachments目录>` 与 `-Dkimipocket.wechat12.outDir=<输出目录>` 覆盖，找不到 12 个 zip 直接断言失败）；`ChatArchivePrivateSamplesVerifyTest`（本地私有样本非空消息不变回放，需 `-Dkimipocket.extraSamplesDir=<zip文件或目录，多个用路径分隔符分隔>` 显式挂载，未挂载直接断言失败）。两者均绝不放进 git。
+**仍需真机补测（本机模拟/Chromium 不能替代的部分）**：**仍需真机补测（本机模拟/Chromium 不能替代的部分）**：
 
 1. 微信输入法**真手指在键盘面板上物理左右滑动**的原始手势轨迹与松手后文本内残余位移体感（测试机 `10.0.0.211` 已装机并用 `input keyevent` 注入键事件序列实测了按键通道与模拟键盘候选窗行为，但 shell 注入不等同于手指在屏幕上的物理滑动速度曲线；且 IME 内部 Binder `sendKeyEvent` 调用栈未抓包，仅按结果确认）。
 2. 真机外接实体蓝牙/USB 键盘打字候选翻页（本机通过输入法模拟键盘候选窗验证了 IME 内部消费方向键 0 条进 DOM；实体键盘硬件扫描码组合未配真键盘实测），以及 `Selection.modify` 混合 RTL 文本视觉方向。

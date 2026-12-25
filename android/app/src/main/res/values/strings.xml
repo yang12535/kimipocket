@@ -9,5 +9,5 @@
     <string name="staging_file_count">文件 · %1$d</string>
     <string name="staging_gallery">其他图片 · %1$d 张</string>
     <string name="staging_local_only">分享后不会自动发送给 Kimi。</string>
-    <string name="staging_limits">单个文件最大 2 GB，合计最多 4 GB。超过限制的文件会列在未保存清单中。</string>
+    <string name="staging_limits">单个文件最大 2 GB，合计最多 4 GB（隐藏暂存也计入容量，超 24 小时自动清理）。超过限制的文件会列在未保存清单中。</string>
 </resources>

@@ -49,7 +49,12 @@ android {
     lint {
         // targetSdk 28 是刻意为之（见 defaultConfig 注释），不是疏漏
         disable += "ExpiredTargetSdkVersion"
-        abortOnError = false
+        // 基线实测 0 errors（warnings 只减不增），开启 error 级阻断配合最小 CI 门禁
+        abortOnError = true
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 
     compileOptions {
@@ -66,6 +71,9 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
 // Small app-owned fixes are shipped separately; installing them must not erase apt packages.
@@ -75,6 +83,40 @@ val runtimePatches by tasks.registering(Sync::class) {
 }
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/runtimePatches"))
 tasks.named("preBuild").configure { dependsOn(runtimePatches) }
+
+// Robolectric 单测统一 JVM 内存与 android-all 仓库；可选夹具/输出路径属性透传到测试 JVM
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    maxHeapSize = "1g"
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    for (prop in listOf("kimipocket.wechat12.dir", "kimipocket.wechat12.outDir", "kimipocket.extraSamplesDir", "kimipocket.uiPreviewOutDir")) {
+        System.getProperty(prop)?.let { systemProperty(prop, it) }
+    }
+}
+
+// ── P2-6 运行时资产完整性门禁（仅 release 打包路径）─────────────────
+// 干净源码缺 runtime.pkg / kimihome.pkg 或哈希不符时拒绝打出壳 release APK；
+// 仅挂 preReleaseBuild，不影响 testDebugUnitTest / lintDebug / assembleDebug。
+val allowMissingRuntimeAssets = providers.gradleProperty("allowMissingRuntimeAssets")
+    .map(String::toBoolean).getOrElse(false)
+val verifyReleaseRuntimeAssets by tasks.registering(Exec::class) {
+    val script = rootProject.file("../runtime/verify-assets.sh")
+    val manifest = rootProject.file("../runtime/runtime.sha256")
+    val assetsDir = file("src/main/assets")
+    val cmd = mutableListOf("bash", script.absolutePath, assetsDir.absolutePath, manifest.absolutePath)
+    if (allowMissingRuntimeAssets) cmd.add("--allow-missing-only")
+    commandLine(cmd)
+    doFirst {
+        if (allowMissingRuntimeAssets) {
+            logger.warn("!! 警告: -PallowMissingRuntimeAssets=true 仅放行缺失的 .pkg（仍严格拒绝存在但哈希错误的包）；缺包产物不可分发给用户！")
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyReleaseRuntimeAssets) }
+
+// 单测核对 APK 内 runtime.sha256 与仓库 runtime/runtime.sha256 字节一致（显式路径，不依赖工作目录）
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    systemProperty("kimipocket.repoRuntimeManifest", rootProject.file("../runtime/runtime.sha256").absolutePath)
+}
 
 // 上游兼容补丁独立放在 upstream-compat/，官方修复后按该目录 README 整目录拆除。
 val upstreamCompat = rootProject.file("../upstream-compat")

@@ -29,3 +29,6 @@ signing.properties
 
 # Kotlin incremental diagnostics
 android/.kotlin/
+
+# 浏览器验证脚本本地 npm 依赖（按 package-lock.json 执行 npm ci 安装，不入库）
+upstream-compat/tests/node_modules/

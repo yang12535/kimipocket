@@ -104,7 +104,7 @@ class ChatTranscriptTest {
 
     @Test fun singleBlankLineBeforeTimeLikeBodyStillTreatedAsBodyLikeHead() {
         // 头后只有 1 个空行时仍按「头是上一段/正文还没开始」处理，避免把普通首段误判成新发言人；
-        // 实测未导出空卡的头后空行与下一条分隔叠加为 3 个空行，2 个及以上才切开。
+        // EOF 尾部没有后续消息体证据时保持旧行为；有后续消息体的单空行空卡见下方测试。
         val oneBlank = ChatTranscript.parse("成员A  08:00\n\n成员B  08:01\n")
         assertEquals(1, oneBlank.filterIsInstance<ChatLine.Message>().size)
         assertEquals("成员B  08:01", (oneBlank.single() as ChatLine.Message).text)
@@ -203,5 +203,77 @@ class ChatTranscriptTest {
         assertEquals(mapOf(named to 1), ChatTranscript.inlineImages(listOf(a, named), files))
         assertTrue(ChatTranscript.inlineImages(listOf(ChatLine.Plain("[图片]")), files).isEmpty())
         assertEquals(null, ChatTranscript.attachment(a.text, mapOf("1.png" to "path")))
+    }
+
+    @Test fun singleBlankLineEmptyCardWithFollowingMessageBodyDoesNotSwallowNextSenderOrAttachment() {
+        val photo = java.io.File("z.jpg")
+        val raw = "成员A  10:00\n\n成员B  10:01\n\n[图片: z.jpg(请在附件中查看)]\n"
+        val lines = ChatTranscript.parse(raw)
+        val messages = lines.filterIsInstance<ChatLine.Message>()
+        assertEquals(2, messages.size)
+        assertEquals("成员A", messages[0].sender)
+        assertTrue(messages[0].bodyMissing)
+        assertEquals(ChatTranscript.EMPTY_BODY_PLACEHOLDER, messages[0].text)
+        assertEquals("成员B", messages[1].sender)
+        assertEquals("10:01", messages[1].time)
+        assertEquals("[图片: z.jpg(请在附件中查看)]", messages[1].text)
+        assertTrue(!messages[1].bodyMissing)
+
+        val group = StagingGroup("群", listOf(photo), null, true, true,
+            sourceNames = mapOf(photo to "z.jpg"), attachmentOrder = listOf(photo))
+        val index = ChatAttachmentIndex(lines, group)
+        assertTrue(index.confirmed[messages[0]].isNullOrEmpty())
+        assertEquals(listOf(photo), index.confirmed[messages[1]])
+
+        val appLines = ChatTranscript.parse("甲 10:00\n\n乙 10:01\n\n[应用消息: QQ(请在附件中查看)]")
+            .filterIsInstance<ChatLine.Message>()
+        assertEquals(2, appLines.size)
+        assertTrue(appLines[0].bodyMissing)
+        assertEquals("[应用消息: QQ(请在附件中查看)]", appLines[1].text)
+    }
+
+    @Test fun consecutiveSingleBlankLineEmptyCardsKeepSeparateRowsForBothHeaderOrders() {
+        for (raw in listOf(
+            "甲  10:00\n\n乙  10:01\n\n丙  10:02\n\n收到",
+            "10:00  甲\n\n10:01  乙\n\n10:02  丙\n\n收到",
+        )) {
+            val messages = ChatTranscript.parse(raw).filterIsInstance<ChatLine.Message>()
+            assertEquals(3, messages.size)
+            assertEquals("甲", messages[0].sender)
+            assertTrue(messages[0].bodyMissing)
+            assertEquals("乙", messages[1].sender)
+            assertTrue(messages[1].bodyMissing)
+            assertEquals("丙", messages[2].sender)
+            assertEquals("收到", messages[2].text)
+            assertTrue(!messages[2].bodyMissing)
+        }
+    }
+
+    @Test fun multilineTimeLikeParagraphWithContinuationLineStaysInBody() {
+        val raw = "甲  09:00\n\n第一段\n\n会议 10:00\n地点 A\n\n10:30 集合\n别迟到"
+        val messages = ChatTranscript.parse(raw).filterIsInstance<ChatLine.Message>()
+        assertEquals(1, messages.size)
+        assertEquals("甲", messages[0].sender)
+        assertEquals("09:00", messages[0].time)
+        assertEquals("第一段\n\n会议 10:00\n地点 A\n\n10:30 集合\n别迟到", messages[0].text)
+        assertTrue(!messages[0].bodyMissing)
+    }
+
+    @Test fun multilineNamedAttachmentRuleIsSharedByArchiveAndPreview() {
+        val photo = java.io.File("z (1).jpg")
+        val doc = java.io.File("a.pdf")
+        val multi = ChatLine.Message("甲", "10:00",
+            "请看这里\n[图片: z.jpg(请在附件中查看)]\n[文件: a.pdf (3 KB)]\n[图片: z.jpg(请在附件中查看)]")
+        val group = StagingGroup("群", listOf(photo, doc), null, true, true,
+            sourceNames = mapOf(photo to "z.jpg", doc to "a.pdf"),
+            attachmentOrder = listOf(photo, doc))
+        val index = ChatAttachmentIndex(listOf(multi), group)
+        assertEquals(listOf(photo, doc), index.confirmed[multi])
+        assertEquals(listOf("p", "d"), ChatTranscript.attachments(multi.text,
+            mapOf("z.jpg" to "p", "a.pdf" to "d")))
+
+        val inline = ChatTranscript.inlineImages(listOf(multi), mapOf(photo to "z.jpg"))
+        assertEquals(photo, inline[multi])
+        assertEquals(index.confirmed[multi]!!.first(), inline[multi])
     }
 }

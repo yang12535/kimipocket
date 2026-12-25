@@ -78,6 +78,19 @@ object RuntimeInstaller {
 
     @Synchronized
     fun ensureInstalled(ctx: Context) {
+        ensureInstalled(ctx, StatFs(ctx.filesDir.absolutePath).availableBytes, null)
+    }
+
+    /**
+     * 部署运行环境；[availableBytes] 供单测注入磁盘剩余空间，[runtimePkgOpener] 供单测注入故障包流。
+     * 顺序硬约束：先查剩余空间、再校验 runtime.pkg 哈希，最后才退役旧 usr/（防低空间/坏包先毁旧环境）。
+     */
+    @Synchronized
+    internal fun ensureInstalled(
+        ctx: Context,
+        availableBytes: Long,
+        runtimePkgOpener: (() -> java.io.InputStream)?,
+    ) {
         val usr = File(ctx.filesDir, "usr")
         val marker = File(usr, ".rt_version")
         val installed = try {
@@ -101,6 +114,14 @@ object RuntimeInstaller {
             android.util.Log.w("kimbox", "runtime pre-flight failed: ${missing.first} missing/unreadable${if (missing.second) "/not executable" else ""}, re-extracting")
         }
 
+        val free = availableBytes
+        if (free < MIN_FREE_BYTES) {
+            throw IOException("存储空间不足：需要约 ${MIN_FREE_BYTES / 1024 / 1024}MB，当前可用 ${free / 1024 / 1024}MB")
+        }
+
+        // 在退役旧 usr/ 之前先验证 APK 内 runtime.pkg 的 SHA-256，避免坏包导致旧环境被清掉后新环境也解不出
+        AssetHashVerifier.verifyAsset(ctx, "runtime.pkg", runtimePkgOpener)
+
         // 旧树必须整体离开 usr/，否则覆盖式解压会在目录↔文件翻转、外部符号链接上出错，
         // 并与残留混出缝合怪引擎。先原子改名到 cache 再尽力清理，避免内部异常条目卡住升级。
         if (usr.isDirectory) {
@@ -111,14 +132,9 @@ object RuntimeInstaller {
             }
         }
 
-        val free = StatFs(ctx.filesDir.absolutePath).availableBytes
-        if (free < MIN_FREE_BYTES) {
-            throw IOException("存储空间不足：需要约 ${MIN_FREE_BYTES / 1024 / 1024}MB，当前可用 ${free / 1024 / 1024}MB")
-        }
-
         KimiState.status = if (installed == null) "首次运行：正在部署运行环境…" else "运行环境升级：正在部署新环境…"
         try {
-            extractTarGz(ctx, "runtime.pkg", ctx.filesDir)
+            extractTarGz(ctx, "runtime.pkg", ctx.filesDir, verifiedAlready = true)
             RuntimePatches.install(ctx)
             marker.parentFile?.mkdirs()
             marker.writeText("$RUNTIME_VERSION\n")
@@ -169,6 +185,8 @@ object RuntimeInstaller {
      */
     @Synchronized
     fun ensureAgentsMd(ctx: Context) {
+        // 读取/补种前同样校验一次 9KB 种子包（单次哈希覆盖下方 3 个种子条目读取，避免逐条目重复校验）
+        AssetHashVerifier.verifyAsset(ctx, "kimihome.pkg")
         val seeds = listOf(
             ".kimi-code/AGENTS.md",
             ".kimi-code/skills/kimipocket-update/SKILL.md",
@@ -292,7 +310,8 @@ object RuntimeInstaller {
         return null
     }
 
-    private fun extractTarGz(ctx: Context, asset: String, dest: File) {
+    private fun extractTarGz(ctx: Context, asset: String, dest: File, verifiedAlready: Boolean = false) {
+        if (!verifiedAlready) AssetHashVerifier.verifyAsset(ctx, asset)
         val destCanon = dest.canonicalPath
         ctx.assets.open(asset).use { raw ->
             TarArchiveInputStream(GZIPInputStream(BufferedInputStream(raw, 128 * 1024))).use { tar ->

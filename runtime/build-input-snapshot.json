@@ -1,0 +1,1313 @@
+{
+  "schema": "kimipocket-runtime-build-input-snapshot/v1",
+  "provenance": {
+    "runtime_pkg_sha256": "bdae6570a80db1a14d0e4aaa79db161092c820b9d16be36c15bf3bc8ac6b78b9",
+    "runtime_pkg_bytes": 90842264,
+    "description": "从当前 runtime.pkg 实测提取的已安装包与 npm 包版本清单（非虚构快照）"
+  },
+  "apt": {
+    "sources_list": [
+      "deb https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main stable main"
+    ],
+    "mirror_snapshot_locked": false,
+    "installed_package_count": 81,
+    "installed_packages": [
+      {
+        "name": "apt",
+        "version": "2.8.1-2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "attr",
+        "version": "2.5.2-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "bash",
+        "version": "5.3.9",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "bzip2",
+        "version": "1.0.8-8",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "c-ares",
+        "version": "1.34.6",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "ca-certificates",
+        "version": "1:2026.03.19",
+        "architecture": "all"
+      },
+      {
+        "name": "coreutils",
+        "version": "9.11",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "curl",
+        "version": "8.20.0",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "dash",
+        "version": "0.5.12-2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "debianutils",
+        "version": "5.23.2-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "dialog",
+        "version": "1.3-20260107-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "diffutils",
+        "version": "3.12-2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "dpkg",
+        "version": "1.22.6-5",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "findutils",
+        "version": "4.10.0-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "gawk",
+        "version": "5.3.2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "git",
+        "version": "2.53.0",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "gpgv",
+        "version": "2.5.17",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "grep",
+        "version": "3.12-3",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "gzip",
+        "version": "1.14-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "less",
+        "version": "702",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libacl",
+        "version": "2.3.2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libandroid-glob",
+        "version": "0.6-3",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libandroid-posix-semaphore",
+        "version": "0.1-4",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libandroid-selinux",
+        "version": "14.0.0.11-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libandroid-support",
+        "version": "29-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libassuan",
+        "version": "3.0.2-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libbz2",
+        "version": "1.0.8-8",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libc++",
+        "version": "29",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libcap-ng",
+        "version": "2:0.9.3",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libcurl",
+        "version": "8.20.0",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libevent",
+        "version": "2.1.13",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libexpat",
+        "version": "2.8.1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libffi",
+        "version": "3.5.2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libgcrypt",
+        "version": "1.12.2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libgmp",
+        "version": "6.3.0-2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libgnutls",
+        "version": "3.8.13-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libgpg-error",
+        "version": "1.61",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libiconv",
+        "version": "1.18-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libicu",
+        "version": "78.3",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libidn2",
+        "version": "2.3.8-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "liblz4",
+        "version": "1.10.0-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "liblzma",
+        "version": "5.8.3",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libmd",
+        "version": "1.1.0-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libmpfr",
+        "version": "4.2.1-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libnettle",
+        "version": "4.0+really3.10.2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libnghttp2",
+        "version": "1.69.0",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libnghttp3",
+        "version": "1.15.0",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libngtcp2",
+        "version": "1.22.1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libnpth",
+        "version": "1.6-3",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libresolv-wrapper",
+        "version": "1.1.7-6",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libsmartcols",
+        "version": "2.42.1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libsqlite",
+        "version": "3.53.1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libssh2",
+        "version": "1.11.1-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libtasn1",
+        "version": "4.21.0",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libunbound",
+        "version": "1.26.0",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "libunistring",
+        "version": "1.4.2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "ncurses",
+        "version": "6.6.20260307+really6.5.20250830",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "ncurses-utils",
+        "version": "6.6.20260307+really6.5.20250830",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "nodejs",
+        "version": "26.2.0",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "npm",
+        "version": "11.16.0",
+        "architecture": "all"
+      },
+      {
+        "name": "openssl",
+        "version": "1:3.6.2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "p11-kit",
+        "version": "0.26.5",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "pcre2",
+        "version": "10.47",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "procps",
+        "version": "3.3.17-6",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "psmisc",
+        "version": "23.7-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "readline",
+        "version": "8.3.3",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "resolv-conf",
+        "version": "1.3",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "sed",
+        "version": "4.9-2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "tar",
+        "version": "1.35-2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "termux-am",
+        "version": "0.8.0-2",
+        "architecture": "all"
+      },
+      {
+        "name": "termux-am-socket",
+        "version": "1.5.0-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "termux-core",
+        "version": "0.4.0-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "termux-exec",
+        "version": "1:2.4.0-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "termux-keyring",
+        "version": "3.14",
+        "architecture": "all"
+      },
+      {
+        "name": "termux-licenses",
+        "version": "2.2",
+        "architecture": "all"
+      },
+      {
+        "name": "termux-tools",
+        "version": "1.46.0+really1.45.0-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "util-linux",
+        "version": "2.42.1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "xxhash",
+        "version": "0.8.3-1",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "xz-utils",
+        "version": "5.8.3",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "zlib",
+        "version": "1.3.2",
+        "architecture": "aarch64"
+      },
+      {
+        "name": "zstd",
+        "version": "1.5.7-1",
+        "architecture": "aarch64"
+      }
+    ]
+  },
+  "npm": {
+    "installed_package_roots": [
+      {
+        "path": "usr/lib/node_modules/@moonshot-ai/kimi-code/package.json",
+        "name": "@moonshot-ai/kimi-code",
+        "version": "2.11.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@gar/promise-retry/package.json",
+        "name": "@gar/promise-retry",
+        "version": "1.0.3",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@isaacs/fs-minipass/package.json",
+        "name": "@isaacs/fs-minipass",
+        "version": "4.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@isaacs/string-locale-compare/package.json",
+        "name": "@isaacs/string-locale-compare",
+        "version": "1.1.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/agent/package.json",
+        "name": "@npmcli/agent",
+        "version": "4.0.2",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/arborist/package.json",
+        "name": "@npmcli/arborist",
+        "version": "9.7.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/config/package.json",
+        "name": "@npmcli/config",
+        "version": "10.10.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/fs/package.json",
+        "name": "@npmcli/fs",
+        "version": "5.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/git/package.json",
+        "name": "@npmcli/git",
+        "version": "7.0.2",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/installed-package-contents/package.json",
+        "name": "@npmcli/installed-package-contents",
+        "version": "4.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/map-workspaces/package.json",
+        "name": "@npmcli/map-workspaces",
+        "version": "5.0.3",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/metavuln-calculator/package.json",
+        "name": "@npmcli/metavuln-calculator",
+        "version": "9.0.3",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/name-from-folder/package.json",
+        "name": "@npmcli/name-from-folder",
+        "version": "4.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/node-gyp/package.json",
+        "name": "@npmcli/node-gyp",
+        "version": "5.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/package-json/package.json",
+        "name": "@npmcli/package-json",
+        "version": "7.0.5",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/promise-spawn/package.json",
+        "name": "@npmcli/promise-spawn",
+        "version": "9.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/query/package.json",
+        "name": "@npmcli/query",
+        "version": "5.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/redact/package.json",
+        "name": "@npmcli/redact",
+        "version": "4.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@npmcli/run-script/package.json",
+        "name": "@npmcli/run-script",
+        "version": "10.0.4",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@sigstore/bundle/package.json",
+        "name": "@sigstore/bundle",
+        "version": "4.0.0",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@sigstore/core/package.json",
+        "name": "@sigstore/core",
+        "version": "3.2.1",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@sigstore/protobuf-specs/package.json",
+        "name": "@sigstore/protobuf-specs",
+        "version": "0.5.1",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@sigstore/sign/package.json",
+        "name": "@sigstore/sign",
+        "version": "4.1.1",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@sigstore/tuf/package.json",
+        "name": "@sigstore/tuf",
+        "version": "4.0.2",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@sigstore/verify/package.json",
+        "name": "@sigstore/verify",
+        "version": "3.1.1",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@tufjs/canonical-json/package.json",
+        "name": "@tufjs/canonical-json",
+        "version": "2.0.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/@tufjs/models/package.json",
+        "name": "@tufjs/models",
+        "version": "4.1.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/abbrev/package.json",
+        "name": "abbrev",
+        "version": "4.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/agent-base/package.json",
+        "name": "agent-base",
+        "version": "7.1.4",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/aproba/package.json",
+        "name": "aproba",
+        "version": "2.1.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/archy/package.json",
+        "name": "archy",
+        "version": "1.0.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/balanced-match/package.json",
+        "name": "balanced-match",
+        "version": "4.0.4",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/bin-links/package.json",
+        "name": "bin-links",
+        "version": "6.0.2",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/binary-extensions/package.json",
+        "name": "binary-extensions",
+        "version": "3.1.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/brace-expansion/package.json",
+        "name": "brace-expansion",
+        "version": "5.0.6",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/cacache/package.json",
+        "name": "cacache",
+        "version": "20.0.4",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/chalk/package.json",
+        "name": "chalk",
+        "version": "5.6.2",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/chownr/package.json",
+        "name": "chownr",
+        "version": "3.0.0",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/ci-info/package.json",
+        "name": "ci-info",
+        "version": "4.4.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/cidr-regex/package.json",
+        "name": "cidr-regex",
+        "version": "5.0.5",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/cmd-shim/package.json",
+        "name": "cmd-shim",
+        "version": "8.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/common-ancestor-path/package.json",
+        "name": "common-ancestor-path",
+        "version": "2.0.0",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/cssesc/package.json",
+        "name": "cssesc",
+        "version": "3.0.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/debug/package.json",
+        "name": "debug",
+        "version": "4.4.3",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/diff/package.json",
+        "name": "diff",
+        "version": "8.0.4",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/env-paths/package.json",
+        "name": "env-paths",
+        "version": "2.2.1",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/exponential-backoff/package.json",
+        "name": "exponential-backoff",
+        "version": "3.1.3",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/fastest-levenshtein/package.json",
+        "name": "fastest-levenshtein",
+        "version": "1.0.16",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/fs-minipass/package.json",
+        "name": "fs-minipass",
+        "version": "3.0.3",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/glob/package.json",
+        "name": "glob",
+        "version": "13.0.6",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/graceful-fs/package.json",
+        "name": "graceful-fs",
+        "version": "4.2.11",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/hosted-git-info/package.json",
+        "name": "hosted-git-info",
+        "version": "9.0.3",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/http-cache-semantics/package.json",
+        "name": "http-cache-semantics",
+        "version": "4.2.0",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/http-proxy-agent/package.json",
+        "name": "http-proxy-agent",
+        "version": "7.0.2",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/https-proxy-agent/package.json",
+        "name": "https-proxy-agent",
+        "version": "7.0.6",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/iconv-lite/package.json",
+        "name": "iconv-lite",
+        "version": "0.7.2",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/ignore-walk/package.json",
+        "name": "ignore-walk",
+        "version": "8.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/ini/package.json",
+        "name": "ini",
+        "version": "6.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/init-package-json/package.json",
+        "name": "init-package-json",
+        "version": "8.2.5",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/ip-address/package.json",
+        "name": "ip-address",
+        "version": "10.2.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/is-cidr/package.json",
+        "name": "is-cidr",
+        "version": "6.0.4",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/isexe/package.json",
+        "name": "isexe",
+        "version": "4.0.0",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/json-parse-even-better-errors/package.json",
+        "name": "json-parse-even-better-errors",
+        "version": "5.0.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/json-stringify-nice/package.json",
+        "name": "json-stringify-nice",
+        "version": "1.1.4",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/jsonparse/package.json",
+        "name": "jsonparse",
+        "version": "1.3.1",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/just-diff-apply/package.json",
+        "name": "just-diff-apply",
+        "version": "5.5.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/just-diff/package.json",
+        "name": "just-diff",
+        "version": "6.0.2",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/libnpmaccess/package.json",
+        "name": "libnpmaccess",
+        "version": "10.0.3",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/libnpmdiff/package.json",
+        "name": "libnpmdiff",
+        "version": "8.1.9",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/libnpmexec/package.json",
+        "name": "libnpmexec",
+        "version": "10.2.9",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/libnpmfund/package.json",
+        "name": "libnpmfund",
+        "version": "7.0.23",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/libnpmorg/package.json",
+        "name": "libnpmorg",
+        "version": "8.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/libnpmpack/package.json",
+        "name": "libnpmpack",
+        "version": "9.1.9",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/libnpmpublish/package.json",
+        "name": "libnpmpublish",
+        "version": "11.2.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/libnpmsearch/package.json",
+        "name": "libnpmsearch",
+        "version": "9.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/libnpmteam/package.json",
+        "name": "libnpmteam",
+        "version": "8.0.2",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/libnpmversion/package.json",
+        "name": "libnpmversion",
+        "version": "8.0.4",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/lru-cache/package.json",
+        "name": "lru-cache",
+        "version": "11.5.1",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/make-fetch-happen/package.json",
+        "name": "make-fetch-happen",
+        "version": "15.0.6",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/minimatch/package.json",
+        "name": "minimatch",
+        "version": "10.2.5",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/minipass-collect/package.json",
+        "name": "minipass-collect",
+        "version": "2.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/minipass-fetch/package.json",
+        "name": "minipass-fetch",
+        "version": "5.0.2",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/minipass-flush/package.json",
+        "name": "minipass-flush",
+        "version": "1.0.6",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/minipass-pipeline/node_modules/minipass/package.json",
+        "name": "minipass",
+        "version": "3.3.6",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/minipass-pipeline/node_modules/yallist/package.json",
+        "name": "yallist",
+        "version": "4.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/minipass-pipeline/package.json",
+        "name": "minipass-pipeline",
+        "version": "1.2.4",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/minipass-sized/package.json",
+        "name": "minipass-sized",
+        "version": "2.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/minipass/package.json",
+        "name": "minipass",
+        "version": "7.1.3",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/minizlib/package.json",
+        "name": "minizlib",
+        "version": "3.1.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/ms/package.json",
+        "name": "ms",
+        "version": "2.1.3",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/mute-stream/package.json",
+        "name": "mute-stream",
+        "version": "3.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/negotiator/package.json",
+        "name": "negotiator",
+        "version": "1.0.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/node-gyp/package.json",
+        "name": "node-gyp",
+        "version": "12.3.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/nopt/package.json",
+        "name": "nopt",
+        "version": "9.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/npm-audit-report/package.json",
+        "name": "npm-audit-report",
+        "version": "7.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/npm-bundled/package.json",
+        "name": "npm-bundled",
+        "version": "5.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/npm-install-checks/package.json",
+        "name": "npm-install-checks",
+        "version": "8.0.0",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/npm-normalize-package-bin/package.json",
+        "name": "npm-normalize-package-bin",
+        "version": "5.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/npm-package-arg/package.json",
+        "name": "npm-package-arg",
+        "version": "13.0.2",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/npm-packlist/package.json",
+        "name": "npm-packlist",
+        "version": "10.0.4",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/npm-pick-manifest/package.json",
+        "name": "npm-pick-manifest",
+        "version": "11.0.3",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/npm-profile/package.json",
+        "name": "npm-profile",
+        "version": "12.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/npm-registry-fetch/package.json",
+        "name": "npm-registry-fetch",
+        "version": "19.1.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/npm-user-validate/package.json",
+        "name": "npm-user-validate",
+        "version": "4.0.0",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/p-map/package.json",
+        "name": "p-map",
+        "version": "7.0.4",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/pacote/package.json",
+        "name": "pacote",
+        "version": "21.5.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/parse-conflict-json/package.json",
+        "name": "parse-conflict-json",
+        "version": "5.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/path-scurry/package.json",
+        "name": "path-scurry",
+        "version": "2.0.2",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/postcss-selector-parser/package.json",
+        "name": "postcss-selector-parser",
+        "version": "7.1.1",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/proc-log/package.json",
+        "name": "proc-log",
+        "version": "6.1.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/proggy/package.json",
+        "name": "proggy",
+        "version": "4.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/promise-all-reject-late/package.json",
+        "name": "promise-all-reject-late",
+        "version": "1.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/promise-call-limit/package.json",
+        "name": "promise-call-limit",
+        "version": "3.0.2",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/promzard/package.json",
+        "name": "promzard",
+        "version": "3.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/qrcode-terminal/package.json",
+        "name": "qrcode-terminal",
+        "version": "0.12.0",
+        "license": null
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/read-cmd-shim/package.json",
+        "name": "read-cmd-shim",
+        "version": "6.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/read/package.json",
+        "name": "read",
+        "version": "5.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/safer-buffer/package.json",
+        "name": "safer-buffer",
+        "version": "2.1.2",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/semver/package.json",
+        "name": "semver",
+        "version": "7.8.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/signal-exit/package.json",
+        "name": "signal-exit",
+        "version": "4.1.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/sigstore/package.json",
+        "name": "sigstore",
+        "version": "4.1.1",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/smart-buffer/package.json",
+        "name": "smart-buffer",
+        "version": "4.2.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/socks-proxy-agent/package.json",
+        "name": "socks-proxy-agent",
+        "version": "8.0.5",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/socks/package.json",
+        "name": "socks",
+        "version": "2.8.9",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/spdx-exceptions/package.json",
+        "name": "spdx-exceptions",
+        "version": "2.5.0",
+        "license": "CC-BY-3.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/spdx-expression-parse/package.json",
+        "name": "spdx-expression-parse",
+        "version": "4.0.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/spdx-license-ids/package.json",
+        "name": "spdx-license-ids",
+        "version": "3.0.23",
+        "license": "CC0-1.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/ssri/package.json",
+        "name": "ssri",
+        "version": "13.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/supports-color/package.json",
+        "name": "supports-color",
+        "version": "10.2.2",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/tar/package.json",
+        "name": "tar",
+        "version": "7.5.15",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/text-table/package.json",
+        "name": "text-table",
+        "version": "0.2.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/tiny-relative-date/package.json",
+        "name": "tiny-relative-date",
+        "version": "2.0.2",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/tinyglobby/node_modules/fdir/package.json",
+        "name": "fdir",
+        "version": "6.5.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/tinyglobby/node_modules/picomatch/package.json",
+        "name": "picomatch",
+        "version": "4.0.4",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/tinyglobby/package.json",
+        "name": "tinyglobby",
+        "version": "0.2.16",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/treeverse/package.json",
+        "name": "treeverse",
+        "version": "3.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/tuf-js/package.json",
+        "name": "tuf-js",
+        "version": "4.1.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/undici/package.json",
+        "name": "undici",
+        "version": "6.26.0",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/util-deprecate/package.json",
+        "name": "util-deprecate",
+        "version": "1.0.2",
+        "license": "MIT"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/validate-npm-package-name/package.json",
+        "name": "validate-npm-package-name",
+        "version": "7.0.2",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/walk-up-path/package.json",
+        "name": "walk-up-path",
+        "version": "4.0.0",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/which/package.json",
+        "name": "which",
+        "version": "6.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/write-file-atomic/package.json",
+        "name": "write-file-atomic",
+        "version": "7.0.1",
+        "license": "ISC"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/node_modules/yallist/package.json",
+        "name": "yallist",
+        "version": "5.0.0",
+        "license": "BlueOak-1.0.0"
+      },
+      {
+        "path": "usr/lib/node_modules/npm/package.json",
+        "name": "npm",
+        "version": "11.16.0",
+        "license": "Artistic-2.0"
+      }
+    ],
+    "installed_package_root_count": 145,
+    "bundled_entry_file_sha256": {
+      "usr/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs": "b4b085fa27eb02f8917804cf4ce614ecaac916fea847e72b04f2dbec3727f71c"
+    },
+    "kimi_code_tarball": {
+      "package": "@moonshot-ai/kimi-code",
+      "version": "2.11.0",
+      "tarball_url": "https://registry.npmjs.org/@moonshot-ai/kimi-code/-/kimi-code-2.11.0.tgz",
+      "bytes": 17209520,
+      "sha256": "df597cbeddaea3a1b4ee370ddb2f5ac0b903d5ec419e93cc8259a7910a27437d",
+      "integrity_sha512": "sha512-iN2AVIKnSGhXGNMXM4KxAK65THA7dOoYxeX6lzoXOGdZlNLqXztQkEI+fys54z/PMjS2RDEq2YOv3jlHBi2Nqg=="
+    }
+  },
+  "reproducibility_limitations_zh": [
+    "Termux apt 源为滚动镜像（sources.list 指向清华 termux-main 等实时仓库），未按日期/快照 ID 冻结；未来重跑 extract-phone-runtime.sh / add-pkg-manager.sh 时镜像上的同名包可能已升级，只有镜像仍保留对应版本时才能按本快照 version 精确安装。",
+    "add-pkg-manager.sh 每次从实时镜像下载 Packages.gz 解析依赖并拉取 deb；本快照记录了最终装入的 81 个包的确切版本，但已安装根文件系统无法反推 deb 下载包原始 SHA-256，故未填写未经逐包 deb 实测的 deb 哈希。",
+    "npm 全局安装未使用 package-lock.json；@moonshot-ai/kimi-code 为 esbuild 打包产物（dependencies 为空），其官方 tarball 的 sha256/sha512 已通过实测计算记录，可用于校验重装 tarball 是否一致，但重装过程不承诺生成逐字节相同的 runtime.pkg（tar 时间戳/文件顺序/钩子生成物会影响字节哈希）。"
+  ]
+}

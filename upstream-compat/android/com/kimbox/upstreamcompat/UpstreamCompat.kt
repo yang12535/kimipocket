@@ -82,4 +82,34 @@ object UpstreamCompat {
     ): Boolean {
         return WorkspaceTrustCompat.ensureDefaultWorkspaceTrusted(context, port, token, isEngineAlive)
     }
+
+    @JvmStatic
+    fun isAutoTrustEnabled(context: Context): Boolean = WorkspaceTrustCompat.isAutoTrustEnabled(context)
+
+    @JvmStatic
+    fun setAutoTrustEnabled(context: Context, enabled: Boolean) {
+        WorkspaceTrustCompat.setAutoTrustEnabled(context, enabled)
+    }
+
+    @JvmStatic
+    fun isUserOptOut(context: Context): Boolean = WorkspaceTrustCompat.isUserOptOut(context)
+
+    @JvmStatic
+    fun consumeFirstTrustNotice(context: Context): Boolean = WorkspaceTrustCompat.consumeFirstTrustNotice(context)
+
+    @JvmStatic
+    fun untrustDefaultWorkspace(
+        context: Context,
+        port: Int,
+        token: String,
+        isEngineAlive: () -> Boolean = { true },
+    ): Boolean {
+        return WorkspaceTrustCompat.untrustDefaultWorkspace(context, port, token, isEngineAlive)
+    }
+
+    @JvmStatic
+    fun getLastOutcome(context: Context): String = WorkspaceTrustCompat.getLastOutcome(context)
+
+    @JvmStatic
+    fun getLastDurationMs(context: Context): Long = WorkspaceTrustCompat.getLastDurationMs(context)
 }

@@ -55,4 +55,34 @@ class ChatAttachmentIndexTest {
         assertEquals(2, index.paths.values.toSet().size)
         assertEquals(null, ChatTranscript.attachment("[应用消息: QQ(请在附件中查看)]", mapOf("QQ" to doc)))
     }
+
+    @Test fun embeddedOrTrailingMarkersAndBareVideoVoicePlaceholdersDisableCandidates() {
+        val ordered = group(listOf(photo, doc))
+        val bypasses = listOf(
+            message("看这个 [文件: a.pdf(请在附件中查看)]"),
+            message("[文件: a.pdf(请在附件中查看)] 请查收"),
+            message("[应用消息: QQ(请在附件中查看)] 请查收"),
+            message("请查收 [应用消息: QQ(请在附件中查看)]"),
+            message("[视频]"),
+            message("[语音]"),
+            message("[视频] 请查收"),
+            message("[文件]"),
+        )
+        for (bypass in bypasses) {
+            val lines = listOf(image, bypass, app)
+            val index = ChatAttachmentIndex(lines, ordered)
+            assertTrue("bypass=$bypass text=${bypass.text}", index.candidates.isEmpty())
+            assertEquals(listOf(photo), index.confirmed[image])
+            assertTrue("unanchored marker must not become confirmed: ${bypass.text}",
+                index.confirmed[bypass].isNullOrEmpty())
+        }
+    }
+
+    @Test fun appPlaceholderWithoutMailHintKeepsExistingUnmatchedAndCandidateBehavior() {
+        val wps = message("[应用消息: WPS Office]")
+        val index = ChatAttachmentIndex(listOf(app, wps, image), group(listOf(doc, photo)))
+        assertTrue(wps !in index.confirmed)
+        assertEquals(doc, index.candidates[app])
+        assertEquals(listOf(photo), index.confirmed[image])
+    }
 }

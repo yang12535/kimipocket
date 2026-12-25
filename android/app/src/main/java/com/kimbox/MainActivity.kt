@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.method.LinkMovementMethod
 import android.view.Gravity
@@ -42,6 +43,8 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var overlay: View
     private lateinit var statusText: TextView
+    private lateinit var overlayRestartButton: android.widget.TextView
+    private lateinit var guardBanner: TextView
     private lateinit var floating: Ui.FloatingEntry
     private val handler = Handler(Looper.getMainLooper())
     private var loadedUrl: String? = null
@@ -67,6 +70,7 @@ class MainActivity : Activity() {
         private const val EXPORT_PICKER_REQ = 43
         private const val STORAGE_PERMISSION_REQ = 100
         private const val THEME_MSG = "__kimbox_theme:"
+        private const val RELEASES_URL = "https://api.github.com/repos/yang12535/kimipocket/releases?per_page=30"
 
         /**
          * 找到网页里打开着的弹层就关掉它：Esc、弹层外按下、点 body 三种常见关闭方式都发一遍，
@@ -141,11 +145,7 @@ class MainActivity : Activity() {
         pendingSession = savedInstanceState?.getString("pending_session")
         receiveSessionIntent(intent)
 
-        try {
-            startForegroundService(Intent(this, KimiService::class.java))
-        } catch (t: Throwable) {
-            KimiState.lastError = t.message
-        }
+        startEngineService(Intent(this, KimiService::class.java))
 
         web = WebView(this)
         web.settings.apply {
@@ -236,6 +236,12 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = 40; leftMargin = 60; rightMargin = 60 })
+            addView(Ui.button(this@MainActivity, palette, "重启引擎", primary = true) {
+                restartEngineManually()
+            }.also { overlayRestartButton = it }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(28) })
         }
 
         val root = FrameLayout(this)
@@ -243,6 +249,16 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(overlay, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        guardBanner = TextView(this).apply {
+            text = "⚠️ OAuth 护栏未生效（引擎版本不兼容），退出时可能丢登录态 · 点此查看"
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            visibility = View.GONE
+            setOnClickListener { showOAuthGuardDialog() }
+        }
+        root.addView(guardBanner, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         floating = Ui.FloatingEntry(this, root,
             onTap = { showSettingsDialog() },
             onLongPress = { quickToggleTheme() })
@@ -314,7 +330,50 @@ class MainActivity : Activity() {
         web.setBackgroundColor(bg)
         overlay.setBackgroundColor(bg)
         statusText.setTextColor(p.text)
+        if (::overlayRestartButton.isInitialized) {
+            overlayRestartButton.setTextColor(p.onAccent)
+            overlayRestartButton.background = Ui.rounded(p.accent, dp(12).toFloat())
+        }
+        if (::guardBanner.isInitialized) {
+            guardBanner.setTextColor(if (p.dark) Color.rgb(30, 30, 33) else Color.WHITE)
+            guardBanner.setBackgroundColor(p.danger)
+        }
         floating.applyPalette(p)
+    }
+
+    private fun startEngineService(intent: Intent) {
+        try {
+            startForegroundService(intent)
+        } catch (_: Throwable) {
+            try { startService(intent) } catch (t: Throwable) { KimiState.lastError = t.message }
+        }
+    }
+
+    /** 显式重启：走 KimiService 的 ACTION_RESTART（SIGTERM 让引擎保存 OAuth 凭据后交接新进程），不受自动节流限制 */
+    private fun restartEngineManually() {
+        startEngineService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_RESTART))
+        Toast.makeText(this, "正在重启引擎（登录态保留）…", Toast.LENGTH_SHORT).show()
+    }
+
+    private var lastAutoRecoverAtMs: Long? = null
+
+    /** 用户回到 App（点桌面图标触发 onNewIntent、切回前台触发 onResume）时，若引擎已非用户主动停止地退出则拉起 */
+    private fun ensureEngineRunningOnForeground() {
+        val now = SystemClock.elapsedRealtime()
+        if (EngineRecoveryPolicy.shouldAutoRecover(
+                engineThreadActive = KimiState.engineThreadActive,
+                engineRunning = KimiState.running,
+                lastAutoRecoverAtMs = lastAutoRecoverAtMs,
+                nowMs = now,
+            )) {
+            lastAutoRecoverAtMs = now
+            startEngineService(Intent(this, KimiService::class.java))
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ensureEngineRunningOnForeground()
     }
 
     private fun setWebScheme(mode: String) {
@@ -431,6 +490,57 @@ class MainActivity : Activity() {
             else -> "已是最新 · $appVersion"
         }
         sheet.group("维护",
+            Ui.row(this, p, "↺", "重启引擎",
+                if (KimiState.engineThreadActive) "引擎运行中 · 重启保留登录态与工作目录"
+                else "引擎已停止 · 点此拉起引擎（不清除登录态）",
+                inCard = true) {
+                sheet.dismiss(); restartEngineManually()
+            },
+            run {
+                val guardState = OAuthGuardStatus.stateFromFile(File(filesDir, "logs/kimi.log"))
+                Ui.row(this, p, "◈", "OAuth 续期护栏", oauthGuardSubtitle(guardState),
+                    inCard = true,
+                    trailingView = Ui.pill(this, p,
+                        if (guardState == OAuthGuardStatus.State.UNSUPPORTED) "未生效" else "详情",
+                        if (guardState == OAuthGuardStatus.State.UNSUPPORTED) p.danger else p.sub)) {
+                    sheet.dismiss(); showOAuthGuardDialog()
+                }
+            },
+            run {
+                val cfgFile = File(filesDir, "home/.kimi-code/config.toml")
+                val telemetryOn = TelemetryConfig.isEnabled(TelemetryConfig.readConfig(cfgFile))
+                Ui.row(this, p, "⇧", "发送使用遥测",
+                    "第一方使用统计（默认开启）；切换后需重启引擎生效",
+                    inCard = true, trailing = null,
+                    trailingView = Ui.pill(this, p, if (telemetryOn) "已开启" else "已关闭",
+                        if (telemetryOn) p.ok else p.sub, showDot = true)) {
+                    val next = !TelemetryConfig.isEnabled(TelemetryConfig.readConfig(cfgFile))
+                    try {
+                        TelemetryConfig.writeEnabled(cfgFile, next)
+                        sheet.dismiss()
+                        promptRestartForTelemetry(!next)
+                    } catch (e: Exception) {
+                        Toast.makeText(this, "写入配置失败：${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            run {
+                val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)
+                val optOut = UpstreamCompat.isUserOptOut(this)
+                val effectiveOn = autoTrust && !optOut
+                val sub = when {
+                    optOut && autoTrust -> "已检测到撤销信任，后续启动不再擅自改回 · 点此恢复"
+                    !autoTrust -> "已关闭 · 默认工作目录需在网页里手动信任"
+                    else -> "信任自带 workspace 目录（会加载其中 MCP 与权限规则）"
+                }
+                Ui.row(this, p, "✓", "自动信任默认工作区", sub,
+                    inCard = true, trailing = null,
+                    trailingView = Ui.pill(this, p,
+                        if (effectiveOn) "已开启" else if (optOut && autoTrust) "已暂停" else "已关闭",
+                        if (effectiveOn) p.ok else p.sub, showDot = true)) {
+                    showWorkspaceTrustDialog()
+                }
+            },
             Ui.row(this, p, "↻", "检查更新", updateSub, inCard = true, dot = updateUnseen,
                 trailingView = if (updateAvailable) Ui.pill(this, p, "NEW", p.danger, showDot = false) else null) {
                 sheet.dismiss(); showUpdateDialog()
@@ -442,6 +552,95 @@ class MainActivity : Activity() {
         sheet.add(Ui.footnote(this, p, "提示：长按悬浮钮可快速切换亮 / 暗"), topMarginDp = 16)
         sheet.show()
     }
+
+    private fun showWorkspaceTrustDialog() {
+        val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)
+        val optOut = UpstreamCompat.isUserOptOut(this)
+        val stateText = when {
+            optOut && autoTrust -> "当前状态：已因手动撤销信任而暂停（重启引擎也不会擅自改回）"
+            !autoTrust -> "当前状态：已关闭自动信任"
+            else -> "当前状态：已开启自动信任"
+        }
+        val msg = "仅自动登记并信任 App 自带的默认工作目录 Android/data/com.kimbox/files/workspace" +
+            "（跳过符号链接、只请求 127.0.0.1、不跟随重定向）。不会关闭全局 workspace.requireTrust，" +
+            "也不会设置 KIMI_CODE_TRUST_WORKSPACE，其他目录仍需在网页里手动信任。\n\n" +
+            "注意：目录一旦被信任，Kimi Code 会加载其中的项目级 .mcp.json、.kimi-code/mcp.json、" +
+            ".kimi-code/local.toml 权限规则与项目说明。可先在「本机终端」用 ls -la 和 cat 检查这些文件。\n\n" + stateText
+        val b = AlertDialog.Builder(this)
+            .setTitle("自动信任默认工作区")
+            .setMessage(msg)
+            .setNegativeButton("取消", null)
+        if (autoTrust && !optOut) {
+            b.setPositiveButton("关闭自动信任") { _, _ ->
+                UpstreamCompat.setAutoTrustEnabled(this, false)
+                Toast.makeText(this, "已关闭默认工作区自动信任", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            b.setPositiveButton("开启并恢复信任") { _, _ ->
+                UpstreamCompat.setAutoTrustEnabled(this, true)
+                try {
+                    startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_TRUST_WORKSPACE))
+                } catch (_: Exception) {}
+                Toast.makeText(this, "已恢复自动信任；引擎运行中会立即补做信任", Toast.LENGTH_SHORT).show()
+            }
+        }
+        b.setNeutralButton("撤销当前信任") { _, _ ->
+            AlertDialog.Builder(this)
+                .setTitle("撤销当前工作区信任？")
+                .setMessage("将立即撤销默认工作目录的持久化信任并记录撤销标记（之后不会再被自动信任改回，除非你手动开启并恢复）。")
+                .setPositiveButton("撤销信任") { _, _ ->
+                    try {
+                        startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_UNTRUST_WORKSPACE))
+                    } catch (_: Exception) {}
+                    Toast.makeText(this, "已提交撤销信任请求", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+        b.show()
+    }
+
+    private fun oauthGuardSubtitle(state: OAuthGuardStatus.State): String = when (state) {
+        OAuthGuardStatus.State.ENABLED -> "并发刷新与退出排空保护已生效"
+        OAuthGuardStatus.State.ENABLED_NO_DIAG -> "排空保护已生效（缺少响应诊断观测锚点）"
+        OAuthGuardStatus.State.UNSUPPORTED -> "引擎锚点不匹配，护栏未加载（unsupported_engine）"
+        OAuthGuardStatus.State.UNKNOWN -> "尚未从当前日志读到护栏加载记录"
+    }
+
+    private fun promptRestartForTelemetry(enabled: Boolean) {
+        AlertDialog.Builder(this)
+            .setTitle(if (enabled) "已开启使用遥测" else "已关闭使用遥测")
+            .setMessage("已写入 config.toml（telemetry ${if (enabled) "默认开启" else "= false"}），不影响其它模型/密钥配置。重启引擎后生效。")
+            .setPositiveButton("立即重启引擎") { _, _ -> restartEngineManually() }
+            .setNegativeButton("稍后手动重启", null)
+            .show()
+    }
+
+    private fun showOAuthGuardDialog() {
+        val logFile = File(filesDir, "logs/kimi.log")
+        val tail = OAuthGuardStatus.readTail(logFile)
+        val state = OAuthGuardStatus.stateFromLog(tail)
+        val detail = when (state) {
+            OAuthGuardStatus.State.ENABLED -> "护栏保护中（guard_enabled）：正常退出会先等待进行中的凭据换发落盘。"
+            OAuthGuardStatus.State.ENABLED_NO_DIAG -> "护栏核心保护已生效（guard_enabled_no_diag）：并发刷新与退出排空正常，仅 HTTP 状态诊断事件因锚点差异未注入。"
+            OAuthGuardStatus.State.UNSUPPORTED ->
+                "护栏未生效（unsupported_engine）：当前引擎 bundle 与护栏锚点不匹配，引擎已原样运行（fail-open）。\n\n" +
+                    "风险：退出/重启时若恰有 OAuth 凭据换发在途，刷新令牌可能未落盘导致下次掉登录（取决于服务端轮换策略，非 100% 必现）。\n\n" +
+                    "建议：不要在 App 内随意 npm i -g 自升级引擎。若刚手动升级引擎后失配，可在「本机终端」执行 " +
+                    "npm i -g @moonshot-ai/kimi-code@2.11.0 回到已验证版本后重启引擎；回退前请勿频繁退出登录。"
+            OAuthGuardStatus.State.UNKNOWN -> "暂未在 kimi.log 尾部读到 [kimbox-oauth] 加载记录（引擎可能尚未启动或日志已被截断）。"
+        }
+        val logs = OAuthGuardStatus.recentGuardLines(tail)
+        val logText = if (logs.isEmpty()) "\n\n（最近暂无 [kimbox-oauth] 日志行）" else "\n\n最近护栏日志：\n" + logs.joinToString("\n")
+        AlertDialog.Builder(this)
+            .setTitle("OAuth 续期护栏 · ${oauthGuardSubtitle(state)}")
+            .setMessage(detail + logText)
+            .setPositiveButton("重启引擎") { _, _ -> restartEngineManually() }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private var lastGuardBannerCheckMs = 0L
 
     /**
      * 手动刷新页面：WS 断连/页面卡「请求中」无响应时的用户自救入口（issue #22）。
@@ -623,7 +822,7 @@ class MainActivity : Activity() {
             p.getString("latestUrl", "") ?: "",
             p.getString("latestNotes", "") ?: "",
             p.getString("latestTags", "")?.split("|")?.filter { it.isNotEmpty() }?.distinct() ?: emptyList())
-        updateAvailable = isNewerVersion(v, appVersion)
+        updateAvailable = UpdatePolicy.isUpgradeAvailable(appVersion, v)
     }
 
     private fun checkForUpdates(manual: Boolean) {
@@ -632,23 +831,45 @@ class MainActivity : Activity() {
         if (manual) Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show()
         Thread {
             var info: ReleaseInfo? = null
+            var selectedUpgrade = false
             var error: String? = null
             try {
-                val conn = URL("https://api.github.com/repos/yang12535/kimipocket/releases/latest")
+                // 拉发布列表并按 UpdatePolicy 选通道内最高版本：spdev 预发布既能看到后续 spdev，
+                // 也不会把更旧的正式版（如 0.5.1）误判成升级；正式版用户只匹配正式版候选。
+                val conn = URL(RELEASES_URL)
                     .openConnection() as HttpURLConnection
                 conn.connectTimeout = 8000
                 conn.readTimeout = 8000
                 conn.setRequestProperty("Accept", "application/vnd.github+json")
                 conn.setRequestProperty("User-Agent", "kimipocket/" + appVersion)
                 if (conn.responseCode != 200) throw Exception("HTTP " + conn.responseCode)
-                val json = JSONObject(conn.inputStream.bufferedReader().readText())
-                val body = json.optString("body", "")
-                val tags = Regex("\\[([^\\]]+)\\]").findAll(body.take(300))
-                    .map { it.groupValues[1] }.distinct().toList()
-                info = ReleaseInfo(
-                    json.getString("tag_name").removePrefix("v"),
-                    json.getString("html_url"),
-                    body, tags)
+                val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val arr = org.json.JSONArray(bodyText)
+                val candidates = ArrayList<UpdatePolicy.Candidate>()
+                for (i in 0 until arr.length()) {
+                    val json = arr.optJSONObject(i) ?: continue
+                    if (json.optBoolean("draft", false)) continue
+                    val notes = json.optString("body", "")
+                    val tags = Regex("\\[([^\\]]+)\\]").findAll(notes.take(300))
+                        .map { it.groupValues[1] }.distinct().toList()
+                    candidates.add(UpdatePolicy.Candidate(
+                        version = json.getString("tag_name"),
+                        url = json.getString("html_url"),
+                        notes = notes,
+                        tags = tags,
+                    ))
+                }
+                val selection = UpdatePolicy.selectBest(appVersion, candidates)
+                if (selection != null) {
+                    val chosen = selection.candidate
+                    info = ReleaseInfo(
+                        SemVersion.parse(chosen.version)?.let { chosen.version.trim().removePrefix("v").removePrefix("V") } ?: chosen.version,
+                        chosen.url, chosen.notes, chosen.tags)
+                    selectedUpgrade = selection.isUpgrade
+                } else {
+                    error = "线上暂无匹配当前通道的发布版本"
+                }
             } catch (t: Throwable) {
                 error = t.message
             }
@@ -657,7 +878,7 @@ class MainActivity : Activity() {
                 checkingUpdate = false
                 if (info != null) {
                     latestRelease = info
-                    updateAvailable = isNewerVersion(info.version, appVersion)
+                    updateAvailable = selectedUpgrade
                     getPreferences(MODE_PRIVATE).edit()
                         .putString("latestVersion", info.version)
                         .putString("latestUrl", info.url)
@@ -674,13 +895,7 @@ class MainActivity : Activity() {
     }
 
     private fun isNewerVersion(latest: String, current: String): Boolean {
-        fun parts(v: String) = v.removePrefix("v").split('.').map { it.toIntOrNull() ?: 0 }
-        val a = parts(latest); val b = parts(current)
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
-            if (x != y) return x > y
-        }
-        return false
+        return UpdatePolicy.isNewerVersion(latest, current)
     }
 
     private fun showUpdateDialog() {
@@ -690,10 +905,14 @@ class MainActivity : Activity() {
             checkForUpdates(manual = true)
             return
         }
-        val hasUpdate = isNewerVersion(info.version, appVersion)
+        val hasUpdate = UpdatePolicy.isUpgradeAvailable(appVersion, info.version)
         val p = palette
         val sheet = Ui.Sheet(this, p,
-            if (hasUpdate) "发现新版本 ${info.version}" else "已是最新版本",
+            when {
+                hasUpdate -> "发现新版本 ${info.version}"
+                isNewerVersion(appVersion, info.version) -> "本机版本比线上最新版新"
+                else -> "已是最新版本"
+            },
             if (hasUpdate) "当前 $appVersion → 最新 ${info.version}"
             else "当前 $appVersion · 线上最新 ${info.version}")
 
@@ -742,6 +961,15 @@ class MainActivity : Activity() {
 
     private val poller = object : Runnable {
         override fun run() {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastGuardBannerCheckMs >= 2_000L) {
+                lastGuardBannerCheckMs = now
+                val guardState = OAuthGuardStatus.stateFromFile(File(filesDir, "logs/kimi.log"), maxBytes = 128 * 1024)
+                guardBanner.visibility = if (guardState == OAuthGuardStatus.State.UNSUPPORTED) View.VISIBLE else View.GONE
+                if (UpstreamCompat.consumeFirstTrustNotice(this@MainActivity)) {
+                    Toast.makeText(this@MainActivity, "已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 维护中关闭或撤销）", Toast.LENGTH_LONG).show()
+                }
+            }
             val url = KimiState.url
             if (url != loadedUrl) {
                 if (url == null) {
@@ -749,6 +977,8 @@ class MainActivity : Activity() {
                     // 不清掉 loadedUrl 的话既不重载页面也不撤遮罩，界面永久卡在加载页
                     loadedUrl = null
                     overlay.visibility = View.VISIBLE
+                    // 停机窗口卸载旧前端文档，终止其带 bearer 子协议的 WS 自动重连，防止连到抢占端口的本机仿冒进程
+                    web.loadUrl("about:blank")
                 } else {
                     loadedUrl = url
                     web.loadUrl(sessionUrl(url))
@@ -1141,6 +1371,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         receiveSessionIntent(intent)
+        ensureEngineRunningOnForeground()
         val base = KimiState.url
         if (pendingSession != null && base != null) {
             loadedUrl = base
