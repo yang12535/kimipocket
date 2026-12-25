@@ -104,6 +104,7 @@ object UpdatePolicy {
         val url: String,
         val notes: String,
         val tags: List<String>,
+        val prerelease: Boolean = false,
     )
 
     data class Selection(
@@ -125,15 +126,20 @@ object UpdatePolicy {
      * - 预发布安装包（如 spdev）：可接受正式版（如 spdev 晋升正式版）与同预发布通道的更新（如 spdev.4 → spdev.10）；
      *   不跨到其它预发布标签通道（避免 spdev 被塞 beta/rc 等未预期通道）。
      */
-    fun channelMatches(current: SemVersion, candidate: SemVersion): Boolean {
-        if (!candidate.isPrerelease) return true
-        return current.isPrerelease && current.channel != null && current.channel == candidate.channel
+    fun channelMatches(current: SemVersion, candidate: SemVersion, candidateGithubPrerelease: Boolean = false): Boolean {
+        // GitHub prerelease 标志与 SemVer 预发布标签共同决定候选是否为「非正式版」：
+        // 正式用户只收 GitHub prerelease=false 且标签无预发布后缀的正式版；
+        // 预发布用户可收正式版（GitHub prerelease=false 且无预发布后缀，如 spdev 晋升正式版），
+        // 或同预发布通道的预发布标签候选；标签为正式版但 GitHub 勾选 prerelease 的候选无通道归属，不自动推给任何人。
+        if (!candidate.isPrerelease && !candidateGithubPrerelease) return true
+        return current.isPrerelease && current.channel != null &&
+            candidate.isPrerelease && current.channel == candidate.channel
     }
 
-    fun isUpgradeAvailable(currentVersion: String, candidateVersion: String): Boolean {
+    fun isUpgradeAvailable(currentVersion: String, candidateVersion: String, candidateGithubPrerelease: Boolean = false): Boolean {
         val cur = SemVersion.parse(currentVersion) ?: return false
         val cand = SemVersion.parse(candidateVersion) ?: return false
-        return channelMatches(cur, cand) && cand > cur
+        return channelMatches(cur, cand, candidateGithubPrerelease) && cand > cur
     }
 
     /**
@@ -145,7 +151,7 @@ object UpdatePolicy {
         var best: Pair<SemVersion, Candidate>? = null
         for (c in candidates) {
             val sv = SemVersion.parse(c.version) ?: continue
-            if (!channelMatches(cur, sv)) continue
+            if (!channelMatches(cur, sv, c.prerelease)) continue
             if (best == null || sv > best.first) best = sv to c
         }
         val (bestVer, bestCand) = best ?: return null

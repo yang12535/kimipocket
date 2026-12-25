@@ -444,11 +444,6 @@ class MainActivity : Activity() {
             UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })
 
         sheet.group("工具",
-            Ui.row(this, p, ">_", "本机终端", "登录 Kimi、运行手动命令", inCard = true, dim = !KimiState.running) {
-                sheet.dismiss()
-                if (KimiState.running) startActivity(Intent(this, TerminalActivity::class.java))
-                else Toast.makeText(this, "请等待运行环境启动完成", Toast.LENGTH_SHORT).show()
-            },
             Ui.row(this, p, "⇄", "远程控制", "控制本机，或打开同账号的其他设备", inCard = true) {
                 sheet.dismiss(); remoteControl.show()
             },
@@ -485,6 +480,7 @@ class MainActivity : Activity() {
         val update = latestRelease
         val updateSub = when {
             update == null -> "从 GitHub 获取最新版本"
+            !update.channelKnown -> "本地缓存缺少渠道信息，请重新检查更新"
             updateAvailable -> "有新版本 ${update.version}"
             isNewerVersion(appVersion, update.version) -> "本机 $appVersion 比线上 ${update.version} 新"
             else -> "已是最新 · $appVersion"
@@ -495,16 +491,6 @@ class MainActivity : Activity() {
                 else "引擎已停止 · 点此拉起引擎（不清除登录态）",
                 inCard = true) {
                 sheet.dismiss(); restartEngineManually()
-            },
-            run {
-                val guardState = OAuthGuardStatus.stateFromFile(File(filesDir, "logs/kimi.log"))
-                Ui.row(this, p, "◈", "OAuth 续期护栏", oauthGuardSubtitle(guardState),
-                    inCard = true,
-                    trailingView = Ui.pill(this, p,
-                        if (guardState == OAuthGuardStatus.State.UNSUPPORTED) "未生效" else "详情",
-                        if (guardState == OAuthGuardStatus.State.UNSUPPORTED) p.danger else p.sub)) {
-                    sheet.dismiss(); showOAuthGuardDialog()
-                }
             },
             run {
                 val cfgFile = File(filesDir, "home/.kimi-code/config.toml")
@@ -525,18 +511,21 @@ class MainActivity : Activity() {
                 }
             },
             run {
-                val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)
-                val optOut = UpstreamCompat.isUserOptOut(this)
+                val trustUi = UpstreamCompat.getTrustUiState(this)
+                val autoTrust = trustUi.autoTrustEnabled
+                val optOut = trustUi.userOptOut
                 val effectiveOn = autoTrust && !optOut
                 val sub = when {
-                    optOut && autoTrust -> "已检测到撤销信任，后续启动不再擅自改回 · 点此恢复"
-                    !autoTrust -> "已关闭 · 默认工作目录需在网页里手动信任"
+                    trustUi.pendingRevocation && trustUi.revokeStatus.name == "WAITING_ENGINE" -> "撤销已提交 · 等待引擎就绪执行或重试 · 点此查看"
+                    trustUi.pendingRevocation -> "上次撤销未完成 · 点此查看或重试撤销"
+                    optOut -> "已因撤销信任而暂停自动信任 · 点此恢复"
+                    !autoTrust -> "已关闭后续自动信任（不会撤销引擎既有信任） · 点此查看"
                     else -> "信任自带 workspace 目录（会加载其中 MCP 与权限规则）"
                 }
                 Ui.row(this, p, "✓", "自动信任默认工作区", sub,
                     inCard = true, trailing = null,
                     trailingView = Ui.pill(this, p,
-                        if (effectiveOn) "已开启" else if (optOut && autoTrust) "已暂停" else "已关闭",
+                        if (trustUi.pendingRevocation) "待撤销" else if (effectiveOn) "已开启" else if (optOut) "已暂停" else "已关闭",
                         if (effectiveOn) p.ok else p.sub, showDot = true)) {
                     showWorkspaceTrustDialog()
                 }
@@ -544,21 +533,72 @@ class MainActivity : Activity() {
             Ui.row(this, p, "↻", "检查更新", updateSub, inCard = true, dot = updateUnseen,
                 trailingView = if (updateAvailable) Ui.pill(this, p, "NEW", p.danger, showDot = false) else null) {
                 sheet.dismiss(); showUpdateDialog()
-            },
-            Ui.row(this, p, "⟳", "刷新页面", "页面卡住、一直转圈或断连时用", inCard = true) {
-                sheet.dismiss(); refreshWebPage()
             })
+
+        sheet.group(null,
+            Ui.row(this, p, "⌘", "调试", "页面、登录状态与终端", inCard = true) {
+                sheet.dismiss(); showDebugSettingsDialog()
+            }, topMarginDp = 18)
 
         sheet.add(Ui.footnote(this, p, "提示：长按悬浮钮可快速切换亮 / 暗"), topMarginDp = 16)
         sheet.show()
     }
 
+    private fun showDebugSettingsDialog() {
+        val p = palette
+        val engineState = if (KimiState.running) "引擎运行中" else "引擎未运行"
+        val sheet = Ui.Sheet(this, p, "调试", "$engineState · 排查与开发工具")
+        sheet.maxBodyHeight(0.78f)
+
+        sheet.group("页面与连接",
+            Ui.row(this, p, "⟳", "刷新页面", "页面卡住、一直转圈或断连时用", inCard = true) {
+                sheet.dismiss(); refreshWebPage()
+            }, topMarginDp = 10)
+
+        sheet.group("登录诊断",
+            run {
+                val guardState = OAuthGuardStatus.stateFromFile(File(filesDir, "logs/kimi.log"))
+                Ui.row(this, p, "◈", "OAuth 续期护栏", oauthGuardSubtitle(guardState),
+                    inCard = true,
+                    trailingView = Ui.pill(this, p,
+                        if (guardState == OAuthGuardStatus.State.UNSUPPORTED) "未生效" else "详情",
+                        if (guardState == OAuthGuardStatus.State.UNSUPPORTED) p.danger else p.sub)) {
+                    sheet.dismiss(); showOAuthGuardDialog()
+                }
+            })
+
+        sheet.group("开发与终端",
+            Ui.row(this, p, ">_", "本机终端", "登录 Kimi、运行手动命令", inCard = true, dim = !KimiState.running) {
+                sheet.dismiss()
+                if (KimiState.running) startActivity(Intent(this, TerminalActivity::class.java))
+                else Toast.makeText(this, "请等待运行环境启动完成", Toast.LENGTH_SHORT).show()
+            })
+
+        sheet.add(Ui.footnote(this, p, "登录异常时可在「OAuth 续期护栏」中查看诊断信息。"), topMarginDp = 14)
+        sheet.addFooter(Ui.button(this, p, "返回设置", primary = false) {
+            sheet.dismiss()
+            showSettingsDialog()
+        }.apply { minimumHeight = dp(48) })
+        sheet.dialog.setOnCancelListener {
+            if (!isFinishing && !isDestroyed) showSettingsDialog()
+        }
+        sheet.show()
+    }
+
     private fun showWorkspaceTrustDialog() {
-        val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)
-        val optOut = UpstreamCompat.isUserOptOut(this)
+        val trustUi = UpstreamCompat.getTrustUiState(this)
+        val autoTrust = trustUi.autoTrustEnabled
+        val optOut = trustUi.userOptOut
         val stateText = when {
-            optOut && autoTrust -> "当前状态：已因手动撤销信任而暂停（重启引擎也不会擅自改回）"
-            !autoTrust -> "当前状态：已关闭自动信任"
+            trustUi.lastOutcome == "store_unavailable" ->
+                "当前状态：本地偏好读取失败/状态不可用（写信任已 fail-closed 拦截；可尝试点击开关恢复提交，或重启 App）"
+            trustUi.pendingRevocation && trustUi.revokeStatus.name == "WAITING_ENGINE" ->
+                "撤销状态：撤销意图已记录，等待引擎就绪后优先执行（即使自动信任已关也会重试，确认未信任后才清除）"
+            trustUi.pendingRevocation && trustUi.revokeStatus.name == "FAILED_RETRYABLE" ->
+                "撤销状态：上次在线撤销请求失败（信任尚未确认解除），可点击下方「重试撤销信任」"
+            trustUi.pendingRevocation -> "撤销状态：撤销请求已提交，正在处理中"
+            optOut -> "当前状态：已因撤销信任而暂停自动信任（重启引擎也不会擅自改回）"
+            !autoTrust -> "当前状态：已关闭后续自动信任（注意：这不会撤销引擎里已保存的信任）"
             else -> "当前状态：已开启自动信任"
         }
         val msg = "仅自动登记并信任 App 自带的默认工作目录 Android/data/com.kimbox/files/workspace" +
@@ -572,27 +612,66 @@ class MainActivity : Activity() {
             .setNegativeButton("取消", null)
         if (autoTrust && !optOut) {
             b.setPositiveButton("关闭自动信任") { _, _ ->
-                UpstreamCompat.setAutoTrustEnabled(this, false)
-                Toast.makeText(this, "已关闭默认工作区自动信任", Toast.LENGTH_SHORT).show()
+                if (UpstreamCompat.setAutoTrustEnabled(this, false)) {
+                    Toast.makeText(this, "已关闭默认工作区自动信任", Toast.LENGTH_SHORT).show()
+                } else {
+                    android.util.Log.w("kimbox", "workspace trust auto-trust off not persisted")
+                    Toast.makeText(this, "本地偏好保存失败，关闭未生效，请重试（若持续失败请重启 App）", Toast.LENGTH_LONG).show()
+                }
             }
         } else {
             b.setPositiveButton("开启并恢复信任") { _, _ ->
-                UpstreamCompat.setAutoTrustEnabled(this, true)
-                try {
-                    startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_TRUST_WORKSPACE))
-                } catch (_: Exception) {}
-                Toast.makeText(this, "已恢复自动信任；引擎运行中会立即补做信任", Toast.LENGTH_SHORT).show()
+                if (UpstreamCompat.setAutoTrustEnabled(this, true)) {
+                    try {
+                        startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_TRUST_WORKSPACE))
+                    } catch (_: Exception) {}
+                    Toast.makeText(this, "已恢复自动信任；引擎运行中会立即补做信任", Toast.LENGTH_SHORT).show()
+                } else {
+                    android.util.Log.w("kimbox", "workspace trust auto-trust on not persisted")
+                    Toast.makeText(this, "本地偏好保存失败，未恢复自动信任，请重试（若持续失败请重启 App）", Toast.LENGTH_LONG).show()
+                }
             }
         }
-        b.setNeutralButton("撤销当前信任") { _, _ ->
+        val revokeLabel = if (trustUi.pendingRevocation) "重试撤销信任" else "撤销当前信任"
+        b.setNeutralButton(revokeLabel) { _, _ ->
             AlertDialog.Builder(this)
                 .setTitle("撤销当前工作区信任？")
-                .setMessage("将立即撤销默认工作目录的持久化信任并记录撤销标记（之后不会再被自动信任改回，除非你手动开启并恢复）。")
+                .setMessage("会先持久化记录撤销意图与待撤销状态（同时阻止自动信任），再请求引擎调用官方接口撤销并复核。" +
+                    "若引擎当前未运行，撤销会在下次引擎启动就绪后优先执行；只有确认 trusted=false 后才算完成。")
                 .setPositiveButton("撤销信任") { _, _ ->
-                    try {
-                        startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_UNTRUST_WORKSPACE))
-                    } catch (_: Exception) {}
-                    Toast.makeText(this, "已提交撤销信任请求", Toast.LENGTH_SHORT).show()
+                    // 先在本线程同步持久化撤销意图（纯 SharedPreferences commit、无网络、不等 ioLock），确认落盘后再发服务 Action。
+                    UpstreamCompat.revokeDefaultWorkspace(this, null, null)
+                    val persisted = UpstreamCompat.getTrustUiState(this)
+                        .let { it.userOptOut && it.pendingRevocation }
+                    if (!persisted) {
+                        android.util.Log.w("kimbox", "workspace trust revoke intent persist failed from settings")
+                        Toast.makeText(
+                            this,
+                            "本地撤销意图保存失败，未提交撤销，请重试（若持续失败请重启 App）",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } else {
+                        val engineRunning = KimiState.running && KimiState.port != null
+                        var serviceDispatched = false
+                        try {
+                            serviceDispatched = startService(
+                                Intent(this, KimiService::class.java)
+                                    .setAction(KimiService.ACTION_UNTRUST_WORKSPACE)
+                                    .putExtra(KimiService.EXTRA_PENDING_ONLY_REVOKE, true),
+                            ) != null
+                        } catch (e: Exception) {
+                            android.util.Log.w("kimbox", "workspace untrust service start failed: ${e.javaClass.simpleName}")
+                        }
+                        Toast.makeText(
+                            this,
+                            when {
+                                !serviceDispatched -> "撤销意图已持久化，但撤销服务未启动；将在下次引擎就绪时优先撤销，也可稍后重试"
+                                engineRunning -> "撤销意图已持久化并提交撤销服务，后台撤销并复核"
+                                else -> "撤销意图已持久化并提交服务；引擎就绪后优先撤销"
+                            },
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
                 }
                 .setNegativeButton("取消", null)
                 .show()
@@ -789,7 +868,14 @@ class MainActivity : Activity() {
     // ── 检查更新（GitHub Releases）────────────────────────────
     // release 简介约定：开头可带 [标签] 分类（如 [apk底层更新-只能从更新升级]），
     // 这里解析出来原样展示；红点缓存进 SharedPreferences，下次启动立即显示
-    private data class ReleaseInfo(val version: String, val url: String, val notes: String, val tags: List<String>)
+    private data class ReleaseInfo(
+        val version: String,
+        val url: String,
+        val notes: String,
+        val tags: List<String>,
+        val prerelease: Boolean = false,
+        val channelKnown: Boolean = true,
+    )
 
     private var latestRelease: ReleaseInfo? = null
     private var updateAvailable = false
@@ -816,13 +902,29 @@ class MainActivity : Activity() {
 
     private fun loadCachedRelease() {
         val p = getPreferences(MODE_PRIVATE)
-        val v = p.getString("latestVersion", null) ?: return
-        latestRelease = ReleaseInfo(
-            v,
-            p.getString("latestUrl", "") ?: "",
-            p.getString("latestNotes", "") ?: "",
-            p.getString("latestTags", "")?.split("|")?.filter { it.isNotEmpty() }?.distinct() ?: emptyList())
-        updateAvailable = UpdatePolicy.isUpgradeAvailable(appVersion, v)
+        try {
+            val v = p.getString("latestVersion", null)
+            if (v == null) {
+                latestRelease = null
+                updateAvailable = false
+                return
+            }
+            val hasPrereleaseFlag = p.contains("latestPrerelease")
+            latestRelease = ReleaseInfo(
+                v,
+                p.getString("latestUrl", "") ?: "",
+                p.getString("latestNotes", "") ?: "",
+                p.getString("latestTags", "")?.split("|")?.filter { it.isNotEmpty() }?.distinct() ?: emptyList(),
+                hasPrereleaseFlag && p.getBoolean("latestPrerelease", false),
+                channelKnown = hasPrereleaseFlag)
+            // 旧版本写下的缓存没有 latestPrerelease 字段：无法判断渠道归属，红点/维护页/弹窗全部 fail-closed，直到成功刷新
+            updateAvailable = hasPrereleaseFlag &&
+                UpdatePolicy.isUpgradeAvailable(appVersion, v, latestRelease!!.prerelease)
+        } catch (_: ClassCastException) {
+            // 缓存键值类型损坏：清空展示态并 fail-closed，不沿用任何降级值
+            latestRelease = null
+            updateAvailable = false
+        }
     }
 
     private fun checkForUpdates(manual: Boolean) {
@@ -858,6 +960,7 @@ class MainActivity : Activity() {
                         url = json.getString("html_url"),
                         notes = notes,
                         tags = tags,
+                        prerelease = json.optBoolean("prerelease", false),
                     ))
                 }
                 val selection = UpdatePolicy.selectBest(appVersion, candidates)
@@ -865,7 +968,7 @@ class MainActivity : Activity() {
                     val chosen = selection.candidate
                     info = ReleaseInfo(
                         SemVersion.parse(chosen.version)?.let { chosen.version.trim().removePrefix("v").removePrefix("V") } ?: chosen.version,
-                        chosen.url, chosen.notes, chosen.tags)
+                        chosen.url, chosen.notes, chosen.tags, chosen.prerelease)
                     selectedUpgrade = selection.isUpgrade
                 } else {
                     error = "线上暂无匹配当前通道的发布版本"
@@ -884,6 +987,7 @@ class MainActivity : Activity() {
                         .putString("latestUrl", info.url)
                         .putString("latestNotes", info.notes)
                         .putString("latestTags", info.tags.joinToString("|"))
+                        .putBoolean("latestPrerelease", info.prerelease)
                         .apply()
                     refreshDot()
                     if (manualFlag) showUpdateDialog()
@@ -905,15 +1009,18 @@ class MainActivity : Activity() {
             checkForUpdates(manual = true)
             return
         }
-        val hasUpdate = UpdatePolicy.isUpgradeAvailable(appVersion, info.version)
+        val hasUpdate = info.channelKnown &&
+            UpdatePolicy.isUpgradeAvailable(appVersion, info.version, info.prerelease)
         val p = palette
         val sheet = Ui.Sheet(this, p,
             when {
                 hasUpdate -> "发现新版本 ${info.version}"
+                !info.channelKnown -> "更新渠道信息待确认"
                 isNewerVersion(appVersion, info.version) -> "本机版本比线上最新版新"
                 else -> "已是最新版本"
             },
             if (hasUpdate) "当前 $appVersion → 最新 ${info.version}"
+            else if (!info.channelKnown) "当前 $appVersion · 缓存缺少渠道标记，请联网重新检查"
             else "当前 $appVersion · 线上最新 ${info.version}")
 
         if (info.tags.isNotEmpty()) {

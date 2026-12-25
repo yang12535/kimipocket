@@ -18,6 +18,17 @@ sys.dont_write_bytecode = True
 
 COMMON_NATIVE_TOKENS = ['UpstreamCompat', 'upstreamcompat', 'WorkspaceTrustCompat', 'WorkspaceTrustCore']
 
+EXPECTED_REMOVED_TESTS = {
+    'remove_problem_1_only': 5,
+    'remove_problem_3_only': 5,
+    'remove_problem_1_then_3': 5,
+    'remove_problem_3_then_1': 5,
+    'remove_problem_2_local_fake_only': 10,
+    'remove_problem_2_entirely': 17,
+    'remove_problem_5_only': 89,
+    'remove_all_5_steps': 111,
+}
+
 
 def forbidden_tokens_for(profile):
     common = []
@@ -27,7 +38,8 @@ def forbidden_tokens_for(profile):
     p5 = ['WorkspaceTrustCompat', 'WorkspaceTrustCore', 'ensureDefaultWorkspaceTrusted',
           'ACTION_TRUST_WORKSPACE', 'ACTION_UNTRUST_WORKSPACE', 'isAutoTrustEnabled', 'isUserOptOut',
           'consumeFirstTrustNotice', 'untrustDefaultWorkspace', 'showWorkspaceTrustDialog',
-          '自动信任默认工作区', '默认工作区自动信任']
+          'revokeDefaultWorkspace', 'revokePendingWorkspace', 'getTrustUiState',
+          'EXTRA_PENDING_ONLY_REVOKE', '自动信任默认工作区', '默认工作区自动信任']
     if profile in ('remove_problem_1_only',):
         common = p1
     elif profile == 'remove_problem_3_only':
@@ -122,6 +134,7 @@ def check_present(m, root):
     robocov = {
         'WorkspaceTrustIssue36Test.kt': 'remove_problem_5_only',
         'WorkspaceTrustSettingsIssue36Test.kt': 'remove_problem_5_only',
+        'OfflineRevocationNativeIssue36Test.kt': 'remove_problem_5_only',
         'DeviceSwitchIssue36Test.kt': 'remove_problem_2_entirely',
         'SettingsBridgeIssue36Test.kt': 'remove_problem_3_only',
     }
@@ -167,7 +180,7 @@ def check_present(m, root):
                 txt = txt.replace(h['anchor'], '')
         if rel.endswith('build.gradle.kts'):
             continue
-        for tok in COMMON_NATIVE_TOKENS + ['ACTION_TRUST_WORKSPACE', 'ACTION_UNTRUST_WORKSPACE']:
+        for tok in COMMON_NATIVE_TOKENS + ['ACTION_TRUST_WORKSPACE', 'ACTION_UNTRUST_WORKSPACE', 'EXTRA_PENDING_ONLY_REVOKE']:
             if tok in txt:
                 errors.append(f'unmanifested native residue {tok!r} in {rel} after stripping known nativeHooks anchors')
     return errors
@@ -288,10 +301,12 @@ def check_removed(m, root, name):
             if op['new'] and op['new'] not in txt:
                 errors.append(f'replaceOnce new text missing (op#{i} {op.get("label")}): {rel}')
 
-    # Ensure removed tests from this profile are gone and manifest expectedRemovedTests matches test file delta.
+    # Verify manifest expectedRemovedTests matches the checker-owned expected delta for this profile.
+    expected_removed = EXPECTED_REMOVED_TESTS[name]
     meta = m.get('profileMeta', {}).get(name, {})
-    if 'expectedRemovedTests' not in meta:
-        errors.append(f'missing profileMeta.expectedRemovedTests for {name}')
+    val = meta.get('expectedRemovedTests') if isinstance(meta, dict) else None
+    if type(val) is not int or val != expected_removed:
+        errors.append(f'profileMeta.expectedRemovedTests expected {expected_removed}, got {val!r}')
     return errors
 
 

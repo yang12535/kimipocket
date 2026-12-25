@@ -11,7 +11,13 @@ import android.media.RingtoneManager
 import android.net.Uri
 
 /** A service-owned connection survives putting the WebView in the background. */
-class TaskCompletionMonitor(private val context: Context, private val port: Int) {
+class TaskCompletionMonitor(
+    private val context: Context,
+    private val port: Int,
+    private val onActiveMainTurnsChanged: (activeIds: Set<String>) -> Unit = {},
+    private val onWsConnectionChanged: (connected: Boolean) -> Unit = {},
+    private val onRestSnapshotApplied: (itemCount: Int, totalCount: Int) -> Unit = { _, _ -> },
+) {
     private val client = TaskNotificationClient(
         wsUrl = "ws://127.0.0.1:$port/api/v1/ws",
         sessionsUrl = "http://127.0.0.1:$port/api/v1/sessions?page_size=100",
@@ -20,6 +26,9 @@ class TaskCompletionMonitor(private val context: Context, private val port: Int)
         isAppVisible = { AppVisibility.isVisible(context) },
         onFinished = { id, reason -> notifyFinished(id, reason) },
         onDiagnostic = { msg -> android.util.Log.i("kimbox", "notify-monitor $msg") },
+        onActiveMainTurnsChanged = onActiveMainTurnsChanged,
+        onWsConnectionChanged = onWsConnectionChanged,
+        onRestSnapshotApplied = onRestSnapshotApplied,
     )
 
     fun start() {

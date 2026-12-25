@@ -18,6 +18,7 @@ import java.net.HttpURLConnection
 import java.net.ServerSocket
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 class KimiService : Service() {
@@ -31,6 +32,8 @@ class KimiService : Service() {
         // 设置页手动恢复/撤销默认工作区信任（不重启引擎，复用当前进程 token）
         const val ACTION_TRUST_WORKSPACE = "com.kimbox.action.TRUST_WORKSPACE"
         const val ACTION_UNTRUST_WORKSPACE = "com.kimbox.action.UNTRUST_WORKSPACE"
+        // true 表示 UI 已同步落盘的 pending-only 撤销 worker；缺省/false 表示外部服务请求的全新 fresh 撤销
+        const val EXTRA_PENDING_ONLY_REVOKE = "com.kimbox.extra.PENDING_ONLY_REVOKE"
         private const val REQ_RESTART = 1
 
         // 固定端口让 WebView 的 localStorage（同源按端口隔离）在重启后仍然有效；
@@ -42,6 +45,8 @@ class KimiService : Service() {
         // 是国产手机最常见的死法，连续计数会被每次成功启动清零而永远摸不到上限
         private const val MAX_CRASHES = 5
         private const val CRASH_WINDOW_MS = 10 * 60 * 1000L
+        private const val SELF_HEAL_WAKELOCK_MAX_MS = 180_000L
+        private const val SHUTDOWN_WAKELOCK_TIMEOUT_MS = 115_000L
 
         // token 明文会被引擎启动 banner 打进 stdout（进而落 kimi.log），落盘与上屏前都要脱敏
         private val RE_FRAG_TOKEN = Regex("#token=\\S+")
@@ -49,7 +54,10 @@ class KimiService : Service() {
     }
 
     private var process: Process? = null
-    private var wakeLock: PowerManager.WakeLock? = null
+    private val wakeLockInitLock = Any()
+    private var wakeLockController: EngineWakeLockController? = null
+    private var wakeLockSchedulerExecutor: ScheduledThreadPoolExecutor? = null
+    private var shutdownWakeLock: PowerManager.WakeLock? = null
     /** 日志泵线程：进程退出后需 join 确保所有输出落盘再做自愈判定 */
     private var logPumpThread: Thread? = null
     private var completionMonitor: TaskCompletionMonitor? = null
@@ -69,8 +77,8 @@ class KimiService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Reopening the Activity starts this service again; preserve the actual engine state.
         startForegroundWithText(if (KimiState.running) "Kimi 运行中，点我打开" else KimiState.status)
-        acquireWakeLock()
         if (intent?.action == ACTION_RESTART) {
+            wakeController().beginStartupProtection()
             // SIGTERM 让引擎先保存正在换发的 OAuth 凭据，再由旧线程交接新引擎。
             restartRequested = true
             stopped = true
@@ -78,9 +86,10 @@ class KimiService : Service() {
         }
         when (intent?.action) {
             ACTION_TRUST_WORKSPACE -> triggerDefaultWorkspaceTrust()
-            ACTION_UNTRUST_WORKSPACE -> revokeDefaultWorkspaceTrust()
+            ACTION_UNTRUST_WORKSPACE -> revokeDefaultWorkspaceTrust(intent?.getBooleanExtra(EXTRA_PENDING_ONLY_REVOKE, false) ?: false)
         }
         if (!engineThreadRunning) {
+            wakeController().beginStartupProtection()
             stopped = false
             restartRequested = false
             startEngineThread()
@@ -101,17 +110,30 @@ class KimiService : Service() {
         }.start()
     }
 
-    /** 手动撤销默认工作区信任：core 先 fail-closed 落盘撤销标记，再请求引擎撤销；引擎未运行时仅关开关保底。 */
-    private fun revokeDefaultWorkspaceTrust() {
+    /** 无 extra 的服务撤销请求默认按 fresh revoke 处理；保留显式 0 参方法供反射/兼容调用。 */
+    private fun revokeDefaultWorkspaceTrust() = revokeDefaultWorkspaceTrust(pendingOnly = false)
+
+    /**
+     * 手动撤销默认工作区信任：在任何后台 Thread 启动前于本调用线程同步确定并落盘请求状态。
+     * - pendingOnly=false（fresh service 请求）：先同步落盘一次全新撤销意图（userOptOut=true + pendingRevocation=true）；
+     * - pendingOnly=true（UI 已预落盘的 pending-only 请求）：只读取确认 pendingRevocation 仍存在，绝不创建或重建撤销意图。
+     * 若已无 pending 或引擎离线则不启动后台线程；后台 worker 一律走 pending-only 入口处理仍存在的撤销，绝不重放已被取消的意图。
+     */
+    private fun revokeDefaultWorkspaceTrust(pendingOnly: Boolean) {
+        if (!pendingOnly) {
+            com.kimbox.upstreamcompat.UpstreamCompat.revokeDefaultWorkspace(applicationContext, null, null)
+        }
+        if (!com.kimbox.upstreamcompat.UpstreamCompat.isPendingRevocation(applicationContext)) {
+            return
+        }
         val port = KimiState.port
         val token = currentToken
         val p = process
         if (port == null || token == null || p == null || !p.isAlive || !KimiState.running) {
-            com.kimbox.upstreamcompat.UpstreamCompat.setAutoTrustEnabled(applicationContext, false)
             return
         }
         Thread {
-            com.kimbox.upstreamcompat.UpstreamCompat.untrustDefaultWorkspace(
+            com.kimbox.upstreamcompat.UpstreamCompat.revokePendingWorkspace(
                 applicationContext, port, token
             ) { !stopped && process === p && p.isAlive }
         }.start()
@@ -132,18 +154,67 @@ class KimiService : Service() {
             if (!handedOff) {
                 engineThreadRunning = false
                 KimiState.engineThreadActive = false
+                wakeController().onEngineProcessGone()
             }
         }.start()
+    }
+
+    private fun wakeController(): EngineWakeLockController = synchronized(wakeLockInitLock) {
+        wakeLockController ?: run {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kimbox:engine").apply {
+                setReferenceCounted(false)
+            }
+            val executor = ScheduledThreadPoolExecutor(1) { r ->
+                Thread(r, "engine-wakelock").apply { isDaemon = true }
+            }.apply { removeOnCancelPolicy = true }
+            wakeLockSchedulerExecutor = executor
+            val handle = object : EngineWakeLockController.WakeLockHandle {
+                override val isHeld: Boolean get() = try { wl.isHeld } catch (_: Throwable) { false }
+                override fun acquire(timeoutMs: Long) { wl.acquire(timeoutMs.coerceAtLeast(1_000L)) }
+                override fun release() {
+                    try { if (wl.isHeld) wl.release() } catch (_: Throwable) {}
+                }
+            }
+            val scheduler = object : EngineWakeLockController.Scheduler {
+                override fun schedule(delayMs: Long, task: () -> Unit): EngineWakeLockController.ScheduledTask {
+                    val future = try {
+                        executor.schedule({ task() }, delayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+                    } catch (_: Throwable) {
+                        return EngineWakeLockController.ScheduledTask {}
+                    }
+                    return EngineWakeLockController.ScheduledTask { future.cancel(false) }
+                }
+            }
+            EngineWakeLockController(
+                lockHandle = handle,
+                clock = { SystemClock.elapsedRealtime() },
+                scheduler = scheduler,
+                onDiagnostic = { msg -> android.util.Log.i("kimbox", "engine-wakelock $msg") },
+            ).also { wakeLockController = it }
+        }
     }
 
     override fun onDestroy() {
         completionMonitor?.close()
         completionMonitor = null
         stopped = true
+        synchronized(wakeLockInitLock) {
+            wakeLockController?.close()
+            wakeLockSchedulerExecutor?.shutdownNow()
+            wakeLockSchedulerExecutor = null
+        }
         val p = process
         process = null
-        val closingWakeLock = wakeLock
-        wakeLock = null
+        val closingWakeLock = if (p != null) {
+            try {
+                (getSystemService(Context.POWER_SERVICE) as PowerManager)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kimbox:engine:shutdown").apply {
+                        setReferenceCounted(false)
+                        acquire(SHUTDOWN_WAKELOCK_TIMEOUT_MS)
+                    }.also { shutdownWakeLock = it }
+            } catch (_: Throwable) { null }
+        } else null
         if (p != null) {
             p.destroy()
             Thread {
@@ -154,9 +225,10 @@ class KimiService : Service() {
                     try { p.destroyForcibly() } catch (_: Throwable) {}
                 } finally {
                     closingWakeLock?.let { if (it.isHeld) it.release() }
+                    shutdownWakeLock = null
                 }
             }.start()
-        } else closingWakeLock?.let { if (it.isHeld) it.release() }
+        }
         KimiState.running = false
         KimiState.url = null
         engineThreadRunning = false
@@ -191,6 +263,7 @@ class KimiService : Service() {
                 }
                 KimiState.status = "启动失败（${t.message}），30 秒后自动重试（$attempts/3）…"
                 updateNotification("启动失败，稍后自动重试")
+                wakeController().endStartupProtection()
                 var left = 30_000L
                 while (left > 0 && !stopped) {
                     Thread.sleep(500)
@@ -247,6 +320,7 @@ class KimiService : Service() {
         val crashTimes = ArrayDeque<Long>()
         var consecutiveFastFailures = 0
         while (!stopped) {
+            wakeController().beginStartupProtection()
             val port = pickPort()
             KimiState.status = "正在启动 Kimi 引擎…"
             updateNotification("正在启动 Kimi 引擎…")
@@ -277,7 +351,16 @@ class KimiService : Service() {
                 KimiState.lastError = null
                 updateNotification("Kimi 运行中，点我打开")
                 completionMonitor?.close()
-                completionMonitor = TaskCompletionMonitor(applicationContext, port).also { it.start() }
+                completionMonitor = TaskCompletionMonitor(
+                    applicationContext, port,
+                    onActiveMainTurnsChanged = { ids -> wakeController().onActiveTurnsChanged(ids) },
+                    onWsConnectionChanged = { connected ->
+                        if (connected) wakeController().onWsConnected() else wakeController().onWsDisconnected()
+                    },
+                    onRestSnapshotApplied = { itemCount, totalCount ->
+                        wakeController().onRestSnapshotApplied(itemCount, totalCount)
+                    },
+                ).also { it.start() }
             } else {
                 KimiState.lastError = "引擎未能正常就绪（无 server token）"
                 try { p.destroy() } catch (_: Throwable) {}
@@ -288,6 +371,7 @@ class KimiService : Service() {
             process = null
             completionMonitor?.close()
             completionMonitor = null
+            wakeController().onEngineProcessGone()
             KimiState.url = null
             KimiState.port = null
             KimiState.running = false
@@ -374,7 +458,16 @@ class KimiService : Service() {
     private fun trySelfHeal(): Boolean {
         if (selfHealed) return false
         selfHealed = true
+        return performSelfHeal()
+    }
+
+    internal fun performSelfHeal(
+        availableBytes: Long? = null,
+        runtimePkgOpener: (() -> java.io.InputStream)? = null,
+        extractNewRuntime: (() -> Unit)? = null,
+    ): Boolean {
         return try {
+            wakeController().beginStartupProtection(SELF_HEAL_WAKELOCK_MAX_MS)
             KimiState.status = "检测到引擎运行时连续启动损坏，正在自动修复（重装 usr，登录态保留）…"
             updateNotification("运行时损坏，正在自动修复…")
             try {
@@ -391,18 +484,17 @@ class KimiService : Service() {
             } catch (e: Throwable) {
                 android.util.Log.w("kimbox", "runtime self-heal: failed to record dpkg package list", e)
             }
-            // 旧树必须整体离开 usr/，否则 .rt_version 幸存会让 ensureInstalled 直接跳过安装。
-            // 原子改名到 cache 后再尽力清理，内部权限异常的条目不再阻断自愈。
-            if (!retireRecursivelyNoFollow(File(filesDir, "usr"), cacheDir)) {
-                KimiState.lastError = "自动修复中止：旧文件清理不完整，请重新打开 App 重试"
-                return false
-            }
-            RuntimeInstaller.ensureInstalled(applicationContext)
+            // 强制重装只跳过同版本提前返回：空间/哈希预检通过前不动旧 usr/，
+            // 解压/写入失败时安装器回滚恢复原 usr/（含用户自装包与 usr 下配置）。
+            val free = availableBytes ?: android.os.StatFs(filesDir.absolutePath).availableBytes
+            RuntimeInstaller.ensureInstalled(applicationContext, free, runtimePkgOpener, forceReinstall = true, extractNewRuntime = extractNewRuntime)
             RuntimeInstaller.ensureHome(applicationContext)
             true
         } catch (t: Throwable) {
             KimiState.lastError = "自动修复失败：${t.message}"
             false
+        } finally {
+            wakeController().endStartupProtection()
         }
     }
 
@@ -416,6 +508,7 @@ class KimiService : Service() {
     }
 
     private fun sleepBackoff(crashes: Int) {
+        wakeController().endStartupProtection()
         val delay = if (crashes > 3) 30_000L else 5_000L
         var left = delay
         while (left > 0 && !stopped) {
@@ -592,13 +685,4 @@ class KimiService : Service() {
         nm.notify(NOTIF_ID, buildNotification(text))
     }
 
-    private fun acquireWakeLock() {
-        if (wakeLock == null) {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kimbox:engine").apply {
-                setReferenceCounted(false)
-                acquire()
-            }
-        }
-    }
 }
