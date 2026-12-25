@@ -1029,27 +1029,33 @@ class WorkspaceTrustSettingsIssue36Test {
         const val PREFS_NAME = "kimipocket_upstream_compat"
     }
 
-    @Test fun nullTrustReplyDoesNotConfirmRevocation() {
+    @Test fun malformedTrustRepliesDoNotConfirmRevocation() {
         val app = RuntimeEnvironment.getApplication()
         val dir = File(app.getExternalFilesDir(null) ?: app.filesDir, "workspace")
         dir.mkdirs()
-        val server = MockWebServer()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                val data = when (request.path) {
-                    "/api/v1/workspaces" -> """{"items":[{"id":"one","root":${JSONObject.quote(dir.absolutePath)}}]}"""
-                    "/api/v1/workspaces/one/untrust" -> """{"trusted":false}"""
-                    "/api/v1/workspaces/one/trust" -> """{"trusted":null}"""
-                    else -> return MockResponse().setResponseCode(404)
+        val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        for (trustReply in listOf("""{"trusted":null}""", "{}", """{"trusted":"false"}""", """{"trusted":0}""")) {
+            prefs.edit().clear().commit()
+            val server = MockWebServer()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val data = when (request.path) {
+                        "/api/v1/workspaces" -> """{"items":[{"id":"one","root":${JSONObject.quote(dir.absolutePath)}}]}"""
+                        "/api/v1/workspaces/one/untrust" -> """{"trusted":true}"""
+                        "/api/v1/workspaces/one/trust" -> trustReply
+                        else -> return MockResponse().setResponseCode(404)
+                    }
+                    return MockResponse().setBody("""{"code":0,"data":$data}""")
                 }
-                return MockResponse().setBody("""{"code":0,"data":$data}""")
             }
+            server.start()
+            try {
+                assertFalse("reply=$trustReply", WorkspaceTrustCompat.revokeDefaultWorkspace(app, server.port, "test"))
+                val ui = WorkspaceTrustCompat.getTrustUiState(app)
+                assertTrue("reply=$trustReply", ui.pendingRevocation)
+                assertNotEquals("reply=$trustReply", "CONFIRMED_REVOKED", ui.revokeStatus.name)
+                assertEquals("reply=$trustReply", 9, server.requestCount)
+            } finally { server.shutdown() }
         }
-        server.start()
-        try {
-            assertFalse(WorkspaceTrustCompat.revokeDefaultWorkspace(app, server.port, "test"))
-            assertTrue(WorkspaceTrustCompat.getTrustUiState(app).pendingRevocation)
-            assertEquals(9, server.requestCount)
-        } finally { server.shutdown() }
     }
 }

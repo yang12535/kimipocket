@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "status": "rw-source-freeze-p0-p2",
   "generatedAgainst": {
-    "head": "2830de78a3e395946872b46e2d1b366fb4327cb2",
+    "head": "56bf26f721ac427e8b425e1f97f9ff1802452f20",
     "branch": "release/0.5.5-spdev.3",
-    "note": "二次复审已同步挂点和拆除计数。当前基线 384 项，应用自有 273 项，兼容层 111 项。baselineMeasured、profileMeta.measured* 和 verificationEvidence 保留上轮 376 项冻结矩阵的历史实测数据。",
+    "note": "二次复审第三轮已同步二轮返修后的信任门面/回滚/重连代码与测试计数。当前基线 387 项（40 类），应用自有 276 项（33 类），兼容层 111 项（7 类）。baselineMeasured、profileMeta.measured* 和 verificationEvidence 保留上轮 376 项冻结矩阵的历史实测数据。",
     "baselineMeasured": {
       "testDebugUnitTest": "376 tests / 40 classes / 0 failures / 0 errors / 0 skipped (no -I / -P / --tests filter)",
       "lintDebug": "0 errors, 0 fatal, 16 warnings",
@@ -262,7 +262,7 @@
         "remove_all_5_steps"
       ],
       "couplings": [
-        "KimiService 除 startKimiLoop 外还有 ACTION_TRUST/UNTRUST 常量、when 分支、trigger/revoke 两个私有方法；MainActivity 有维护组设置行、showWorkspaceTrustDialog、poller 首次提示块；UpstreamCompat 有 8 个信任门面方法——本 manifest 与 README 已全部列入删除/替换锚点并实测编译。",
+        "KimiService 除 startKimiLoop 外还有 ACTION_TRUST/UNTRUST 常量、when 分支、trigger/revoke 两个私有方法；MainActivity 有维护组设置行、showWorkspaceTrustDialog、poller 首次提示块；UpstreamCompat 有 12 个信任门面方法——本 manifest 与 README 已全部列入删除/替换锚点并实测编译。",
         "P2-3 运行期 SharedPreferences 文件 kimipocket_upstream_compat 属设备私有数据，不在源码目录内；拆除源码不会触发任何重信任（代码已删）。"
       ]
     },
@@ -435,7 +435,7 @@
     },
     "remove_all_5_steps": {
       "expectedRemovedTests": 111,
-      "expectedTestsFormula": "N_base - 111 (= N_app = 273)",
+      "expectedTestsFormula": "N_base - 111 (= N_app = 276)",
       "tasks": ":app:testDebugUnitTest + :app:lintDebug",
       "alsoVerifyLintDebug": true,
       "measuredTests": 269,

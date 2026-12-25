@@ -139,7 +139,7 @@ python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --apply rem
 python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --check-removed remove_problem_5_only
 ```
 
-8 个 `removalProfiles` 一览（测试数相对未拆基线 `N_base` 的期望差值，二次复审后 `N_base = 384`，其中应用测试 273 项，兼容层测试 111 项。上一轮冻结矩阵见下文《验证与真机未测边界》第 3 节）：
+8 个 `removalProfiles` 一览（测试数相对未拆基线 `N_base` 的期望差值，第三轮二轮返修后 `N_base = 387`（40 类），其中应用测试 276 项（33 类），兼容层测试 111 项（7 类）。上一轮冻结矩阵见下文《验证与真机未测边界》第 3 节）：
 
 | Profile 名 | 范围 | 操作数与删除测试类 / 测试数变化 |
 | --- | --- | --- |
@@ -574,7 +574,7 @@ rg -n "UpstreamCompat|upstreamcompat|WorkspaceTrustCompat|WorkspaceTrustCore|rev
   android/app/src android/app/build.gradle.kts README.md  # 期望无输出
 ```
 
-> **为什么整拆后不与 `HEAD`（`2830de7`）逐字节一致？** 当前冻结工作树在 `2830de7` 之上叠加了 App 自有且独立签字的 P0/P1 修复、wakelock 保护、staging/运行时更新修复与设置 UI 改进，且 `startKimiLoop` 的 `engineUiReady` 恢复为内联 `token != null && !stopped && process === p && p.isAlive`（而非 HEAD 的旧表达式）。这些自有改动**必须保留**。因此验收标准是：原生文件、`build.gradle.kts` 与根 `README.md` 对上游兼容补丁符号零引用、`--check-removed` 通过、`testDebugUnitTest` 与 `lintDebug` 全绿，而不是与 `HEAD` 逐字节相等。
+> **为什么整拆后不与当时冻结基线提交 `2830de7` 逐字节一致？** 当前源码在 `2830de7` 之上叠加了 App 自有且独立签字的 P0/P1 修复、wakelock 保护、staging/运行时更新修复与设置 UI 改进（以及后续 issue #36 复审返修），且 `startKimiLoop` 的 `engineUiReady` 恢复为内联 `token != null && !stopped && process === p && p.isAlive`（而非 `2830de7` 的旧表达式）。这些自有改动**必须保留**。因此验收标准是：原生文件、`build.gradle.kts` 与根 `README.md` 对上游兼容补丁符号零引用、`--check-removed` 通过、`testDebugUnitTest` 与 `lintDebug` 全绿，而不是与 `2830de7` 逐字节相等。
 
 ## 只拆其中一项（不必整目录一起拆）
 
@@ -1227,15 +1227,15 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 
 ## 验证与真机未测边界
 
-本节保留上一轮冻结时的历史实测数据（376 项）。当前源码增加了 4 项运行时及通知测试、4 项工作区信任测试。当前拆除预期数见上文与 `manifest.json` 的 `expectedRemovedTests`。
+本节第 1 小节记录当前基线（387 项）实测；下方 376 项矩阵表与 `baselineMeasured` 保留上一轮 376 项冻结时的历史实测数据（相对该 376 基线，当前源码 App 自有测试净增 7 项：`EngineWakeLockControllerTest` +2、`SelfHealRollbackIssue36Test` +2、`TaskNotificationClientTest` +3；兼容层测试净增 4 项：`WorkspaceTrustCompatTest` +3、`WorkspaceTrustSettingsIssue36Test` +1；合计净增 11 项，387 - 11 = 376）。当前拆除预期减少数见上文与 `manifest.json` 的 `expectedRemovedTests`（`5/5/5/5/10/17/89/111`，未随新增 App 自有测试改变）。
 
 以下按「默认无 `-I` 套件」「私有 opt-in 回放」「`/home` 干净隔离副本拆除矩阵」三层口径分开报告，不混算。本次数据均为 RW SOURCE FREEZE 最终冻结源码上的实测（lead 主树结果与 `upstream_compat` `/home` 隔离矩阵交叉核对一致）。
 
 ### 1. 默认无 `-I` 仓内测试与静态门禁（全部公开确定性，0 skipped）
 
-- 默认 `:app:testDebugUnitTest`（不带 `-I`、不带 `-P`、不带 `--tests`）：**376 tests / 40 个测试类 XML / 0 failures / 0 errors / 0 skipped**。构成如下：
-  - `app/src/test`：**33 个测试类 / 269 tests**（纯 App 自有测试，含 `AppVersionTest` 11、`ChatArchiveIssue36Test` 2、`SettingsHierarchyIssue36Test` 5、`SelfHealRollbackIssue36Test` 21、`EngineWakeLockControllerTest` 19、`KimiServiceWakeLockLifecycleTest` 3、`UpdateCachePolicyIssue36Test` 4、`StagingIoRunnerRaceTest` 27 等；全部不引用 `UpstreamCompat` 或上游兼容被拆类，在**所有 8 个拆除 profile 中逐个测试类、逐个测试数保持不变并实跑通过**）。
-  - `upstream-compat/tests`（经 test sourceSet 挂载）：**7 个测试类 / 107 tests**——纯 JVM 2 类 56 项（`DeviceRouteTest` 7 + `WorkspaceTrustCompatTest` 49），Robolectric 5 类 51 项（`DeviceSwitchIssue36Test` 10 + `SettingsBridgeIssue36Test` 5 + `WorkspaceTrustIssue36Test` 13 + `WorkspaceTrustSettingsIssue36Test` 21 + `OfflineRevocationNativeIssue36Test` 2）。
+- 默认 `:app:testDebugUnitTest`（不带 `-I`、不带 `-P`、不带 `--tests`，当前 387 基线工作树实测）：**387 tests / 40 个测试类 XML / 0 failures / 0 errors / 0 skipped**。构成如下：
+  - `app/src/test`：**33 个测试类 / 276 tests**（纯 App 自有测试，含 `AppVersionTest` 11、`ChatArchiveIssue36Test` 2、`SettingsHierarchyIssue36Test` 5、`SelfHealRollbackIssue36Test` 23、`EngineWakeLockControllerTest` 21、`TaskNotificationClientTest` 19、`KimiServiceWakeLockLifecycleTest` 3、`UpdateCachePolicyIssue36Test` 4、`StagingIoRunnerRaceTest` 23 与独立顶层类 `StagingAreaSourceOpenedCallbackTest` 4 等；全部不引用 `UpstreamCompat` 或上游兼容被拆类，在**所有 8 个拆除 profile 中逐个测试类、逐个测试数保持不变并实跑通过**）。
+  - `upstream-compat/tests`（经 test sourceSet 挂载）：**7 个测试类 / 111 tests**——纯 JVM 2 类 59 项（`DeviceRouteTest` 7 + `WorkspaceTrustCompatTest` 52），Robolectric 5 类 52 项（`DeviceSwitchIssue36Test` 10 + `SettingsBridgeIssue36Test` 5 + `WorkspaceTrustIssue36Test` 13 + `WorkspaceTrustSettingsIssue36Test` 22 + `OfflineRevocationNativeIssue36Test` 2）。
 - 引用 `UpstreamCompat` / 上游兼容类的测试全部放在 `upstream-compat/tests/com/kimbox/` 而非 `app/src/test`：正常 CI（无 `-I`）直接覆盖；拆除对应上游补丁时由 profile 一并 `deleteFile`（或整拆 `deleteDirectory`），不会在 `app/src/test` 留下对已删门面/类的编译引用，也不留下行为断言失败的测试。
 - `:app:lintDebug`：冻结工作树实测 **0 errors, 0 fatal, 16 warnings**；单拆问题 5 与整拆 profile 同步加跑 `lintDebug` 实测均为 **0 errors, 0 fatal, 16 warnings**。P2-6 资产完整性门禁只挂在 `preReleaseBuild` 上：`testDebugUnitTest` 与 `lintDebug` 完全不受门禁影响；若在无 `.pkg` 的 assetless 源码包上跑 `assembleRelease`，需显式传 `-PallowMissingRuntimeAssets=true`（只放行缺失包，**错误哈希仍拒绝打包**）。本轮冻结与矩阵**均未运行 `assembleRelease`**（留待 root 写 `RW BUILD GO` 后由 lead 用真实签名与真实资产执行）。
 - 非 Gradle 基线（RW SOURCE FREEZE 实测，lead 证据日志在 `/tmp/issue36-rw-freeze-evidence/`）：`test_p26_asset_integrity.py` **26/26 OK**；OAuth 护栏 Node 测试带 KCC 2.11.0 bundle **8/8 pass**、不带 bundle **7/7 pass**；deb hooks `run-hook-tests.sh` **127 通过 / 0 失败 / 0 跳过**；`generate-build-input-snapshot.py --check` 核对一致。159 个冻结源文件 SHA-256 在本清单/README 收尾后复核 **0 偏差**。
@@ -1258,7 +1258,7 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 
 | 场景 | Gradle 任务 | 实测测试数（类数与公式） | 失败/错误/跳过 | Lint | 清单与缓存核验 |
 | --- | --- | --- | --- | --- | --- |
-| `baseline`（未拆） | `testDebugUnitTest lintDebug` | **376**（40 类，公式基准 `N_base`） | 0/0/0 | 0 errors, 0 fatal, 16 warnings | 源码 `--check` PASS；FROM-CACHE 0 |
+| `baseline`（上一轮 376 历史冻结基线，非当前 387） | `testDebugUnitTest lintDebug` | **376**（40 类，历史公式基准 `N_base`） | 0/0/0 | 0 errors, 0 fatal, 16 warnings | 源码 `--check` PASS；FROM-CACHE 0 |
 | `remove_problem_1_only` | `testDebugUnitTest` | **371**（39 类，`N_base - 5`） | 0/0/0 | 未跑 | apply 0 + 前后 `--check-removed` PASS；FROM-CACHE 0 |
 | `remove_problem_3_only` | `testDebugUnitTest` | **371**（39 类，`N_base - 5`） | 0/0/0 | 未跑 | 同上 |
 | `remove_problem_1_then_3` | `testDebugUnitTest` | **371**（39 类，`N_base - 5`） | 0/0/0 | 未跑 | 同上 |
@@ -1270,7 +1270,7 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 
 - **1/3 顺序交换一致性**：`remove_problem_1_then_3` 与 `remove_problem_3_then_1` 在 `--apply` 后整目录全部文件递归 SHA-256 **完全相等**（diff 0 文件）；跑完 Gradle 后排除 `build`/`.gradle` 运行产物再比，160 个源文件 SHA-256 仍 **100% 相等**。
 - **原子预检负例（最终清单）**：在 `/home` 隔离副本中对最终 `manifest.json` 的 `remove_all_5_steps` **最后一个操作（op#23/共 24 个操作）**的 `old` 锚点故意篡改后执行 `--apply`（`--manifest` 指向篡改副本），脚本返回退出码 **`2`** 并输出 `APPLY FAILED (no files modified): op#23 ... expected old count==1, got 0 in README.md`；副本内 **2878 个文件**前后 SHA-256 逐一比对 **100% 相等（0 文件被改动）**。
-- **整拆磁盘零残留实测**：`remove_all_5_steps` 落盘并跑完测试/lint 后，副本内 `upstream-compat/` 目录不存在，`README.md`、`android/app/build.gradle.kts`、`MainActivity.kt`、`KimiService.kt`、`RemoteControlActivity.kt` 五处连**不区分大小写的 `upstream` 子串都为 0**，`UpstreamCompat`/`WorkspaceTrustCompat`/`revokePendingWorkspace`/`EXTRA_PENDING_ONLY_REVOKE` 等符号均为 0。与 `HEAD`（`2830de7`）不逐字节一致属预期（保留 App 自有 P0/P1/wakelock/staging/更新缓存等修复及内联 `engineUiReady`）。
+- **整拆磁盘零残留实测**：`remove_all_5_steps` 落盘并跑完测试/lint 后，副本内 `upstream-compat/` 目录不存在，`README.md`、`android/app/build.gradle.kts`、`MainActivity.kt`、`KimiService.kt`、`RemoteControlActivity.kt` 五处连**不区分大小写的 `upstream` 子串都为 0**，`UpstreamCompat`/`WorkspaceTrustCompat`/`revokePendingWorkspace`/`EXTRA_PENDING_ONLY_REVOKE` 等符号均为 0。与当时冻结基线提交 `2830de7` 不逐字节一致属预期（保留 App 自有 P0/P1/wakelock/staging/更新缓存等修复及内联 `engineUiReady`）。
 - 证据归档路径：汇总 `/home/yangtim/rw-freeze-matrix-evidence/matrix-summary.json`、各场景日志与 XML `/home/yangtim/rw-freeze-matrix-evidence/<scenario>/`（含 `gradle.log`、`apply.log`、前后 `check-removed*.log`、`per-class.json`）、负例 JSON `/home/yangtim/rw-freeze-matrix-evidence/atomic-negative-final.json`。矩阵结束后各副本的 `android/app/build` 已删除以节省磁盘。
 
 ### 4. 专项验证脚本与真引擎 A/B

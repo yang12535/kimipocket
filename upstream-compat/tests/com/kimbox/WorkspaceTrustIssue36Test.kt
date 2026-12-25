@@ -1,6 +1,7 @@
 package com.kimbox
 
 import android.content.Context
+import android.content.ContextWrapper
 import com.kimbox.upstreamcompat.UpstreamCompat
 import com.kimbox.upstreamcompat.WorkspaceTrustCompat
 import org.json.JSONArray
@@ -32,6 +33,8 @@ class WorkspaceTrustIssue36Test {
     private val servers = mutableListOf<MiniServer>()
 
     @After fun tearDown() {
+        context.getSharedPreferences("kimipocket_upstream_compat", Context.MODE_PRIVATE)
+            .edit().clear().commit()
         servers.forEach { it.close() }
         servers.clear()
     }
@@ -182,6 +185,14 @@ class WorkspaceTrustIssue36Test {
                     if (key.isNotEmpty()) idem[key] = id
                     return ok(ws)
                 }
+                r.method == "POST" && r.path.startsWith("/api/v1/workspaces/") && r.path.endsWith("/untrust") -> {
+                    val id = r.path.removePrefix("/api/v1/workspaces/").removeSuffix("/untrust")
+                    if (!items.containsKey(id)) {
+                        return Reply(404, JSONObject().put("code", 40401).put("msg", "not found").put("data", JSONObject.NULL).toString())
+                    }
+                    trusted.remove(id)
+                    return ok(JSONObject().put("trusted", false))
+                }
                 r.path.startsWith("/api/v1/workspaces/") && r.path.endsWith("/trust") -> {
                     val id = r.path.removePrefix("/api/v1/workspaces/").removeSuffix("/trust")
                     if (!items.containsKey(id)) {
@@ -227,7 +238,7 @@ class WorkspaceTrustIssue36Test {
         assertEquals(1, state.items.size)
     }
 
-    @Test fun existingImplicitWorkspaceWithTrailingSlashReused() {
+    @Test fun existingImplicitWorkspaceReusedAndPendingRevokeBoundToOriginalRoot() {
         val expectedRoot = expectedWorkspaceDir().absolutePath
         val state = FakeKccState(expectedRoot)
         val implicit = JSONObject()
@@ -242,6 +253,41 @@ class WorkspaceTrustIssue36Test {
         assertEquals(0, srv.requests.count { it.path == "/api/v1/workspaces" && it.method == "POST" })
         assertTrue(state.trusted.contains("wd_workspace_0123456789ab"))
         assertEquals(1, state.items.size)
+
+        val prefs = context.getSharedPreferences("kimipocket_upstream_compat", Context.MODE_PRIVATE)
+        val requestsBeforeRevoke = srv.requests.size
+        assertFalse(WorkspaceTrustCompat.revokeDefaultWorkspace(context, null, null))
+        assertTrue(WorkspaceTrustCompat.isPendingRevocation(context))
+        assertEquals(expectedRoot, prefs.getString("workspace_trust.observed_root", null))
+        assertEquals("wd_workspace_0123456789ab", prefs.getString("workspace_trust.observed_ws_id", null))
+        assertEquals(1L, prefs.getLong("workspace_trust.revoke_revision", 0L))
+
+        val fallbackRoot = File(context.filesDir, "ws-fallback-${System.nanoTime()}").apply { mkdirs() }
+        val fallbackContext = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getExternalFilesDir(type: String?): File = fallbackRoot
+            override fun getFilesDir(): File = fallbackRoot
+        }
+        assertFalse(WorkspaceTrustCompat.revokePendingWorkspace(fallbackContext, srv.port, "tok"))
+        assertFalse(WorkspaceTrustCompat.ensureDefaultWorkspaceTrusted(fallbackContext, srv.port, "tok"))
+        assertEquals("fallback directory must not issue any request", requestsBeforeRevoke, srv.requests.size)
+        assertTrue(WorkspaceTrustCompat.isPendingRevocation(context))
+        assertEquals(expectedRoot, prefs.getString("workspace_trust.observed_root", null))
+        assertEquals("wd_workspace_0123456789ab", prefs.getString("workspace_trust.observed_ws_id", null))
+        assertEquals(1L, prefs.getLong("workspace_trust.revoke_revision", 0L))
+
+        assertTrue(WorkspaceTrustCompat.revokePendingWorkspace(context, srv.port, "tok"))
+        assertFalse(WorkspaceTrustCompat.isPendingRevocation(context))
+        assertFalse(state.trusted.contains("wd_workspace_0123456789ab"))
+        assertEquals(1, state.items.size)
+        val revokeRequests = srv.requests.drop(requestsBeforeRevoke)
+        assertEquals(
+            1,
+            revokeRequests.count {
+                it.method == "POST" && it.path == "/api/v1/workspaces/wd_workspace_0123456789ab/untrust"
+            },
+        )
+        assertTrue(revokeRequests.none { it.method == "POST" && it.path == "/api/v1/workspaces" })
     }
 
     @Test fun http500OnListRetriesBoundedAndNeverCreatesBlindly() {

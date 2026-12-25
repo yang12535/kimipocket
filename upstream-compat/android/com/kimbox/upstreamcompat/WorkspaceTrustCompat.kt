@@ -289,6 +289,7 @@ internal object WorkspaceTrustCore {
         if (intent.observedRoot != normalized) {
             return session.finish(Outcome.FAILED, attempts = 0, detail = "revocation_target_unavailable")
         }
+        var activeIntent = intent
         val gateway by lazy(LazyThreadSafetyMode.NONE) { gatewayFactory(session.deadlineNs) }
         var lastDetail: String? = null
 
@@ -302,7 +303,7 @@ internal object WorkspaceTrustCore {
             val preState = session.loadStoreOrNull()
                 ?: return session.finish(Outcome.FAILED, attempts = attempt - 1, detail = "store_read_failed")
             // 用户在此期间手动“开启并恢复信任”（reEnableState 同时清 userOptOut 与 pendingRevocation）则取消本次撤销。
-            if (!preState.matchesRevoke(intent)) {
+            if (!preState.matchesRevoke(activeIntent)) {
                 return session.finish(Outcome.DISABLED, attempts = attempt - 1, detail = "revocation_cancelled")
             }
 
@@ -310,13 +311,13 @@ internal object WorkspaceTrustCore {
                 // 撤销只允许操作原有工作区。目标消失、ID 变化或路径歧义时保留待办。
                 val item = gateway.listWorkspaces().singleOrNull {
                     normalizeDirPath(it.dirPath) == normalized &&
-                        (intent.observedWorkspaceId == null || it.id == intent.observedWorkspaceId)
+                        (activeIntent.observedWorkspaceId == null || it.id == activeIntent.observedWorkspaceId)
                 } ?: throw IOException("revocation target unavailable")
                 if (!isSafeWorkspaceId(item.id)) throw IOException("workspace item invalid")
                 // POST untrust 前再次复核意图未被并发恢复取消，且偏好读取未失败。
                 val beforeWrite = session.loadStoreOrNull()
                     ?: return session.finish(Outcome.FAILED, attempts = attempt, detail = "store_read_failed_before_untrust")
-                if (!beforeWrite.matchesRevoke(intent)) {
+                if (!beforeWrite.matchesRevoke(activeIntent)) {
                     return session.finish(Outcome.DISABLED, attempts = attempt, detail = "revocation_cancelled")
                 }
                 if (!session.alive()) {
@@ -326,13 +327,56 @@ internal object WorkspaceTrustCore {
                     return session.finish(Outcome.BUDGET_EXHAUSTED, attempts = attempt, detail = "budget_exceeded_before_untrust")
                 }
 
+                var cancelledWhileBinding = false
+                val boundIntent = if (activeIntent.observedWorkspaceId == item.id) {
+                    activeIntent
+                } else {
+                    try {
+                        session.store.update { cur ->
+                            if (!cur.matchesRevoke(activeIntent)) {
+                                cancelledWhileBinding = true
+                                cur
+                            } else {
+                                cur.copy(observedWorkspaceId = item.id)
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        logger("policy persist failed while binding revoke target: ${t.javaClass.simpleName}")
+                        return session.finish(
+                            Outcome.FAILED, attempts = attempt, detail = "revoke_target_persist_failed",
+                        )
+                    }
+                    activeIntent.copy(observedWorkspaceId = item.id)
+                }
+                if (cancelledWhileBinding) {
+                    return session.finish(Outcome.DISABLED, attempts = attempt, detail = "revocation_cancelled")
+                }
+                if (!session.alive()) {
+                    return session.finish(Outcome.ENGINE_INACTIVE, attempts = attempt, detail = "engine_inactive")
+                }
+                if (session.remainingMs() <= 0L) {
+                    return session.finish(Outcome.BUDGET_EXHAUSTED, attempts = attempt, detail = "budget_exceeded_before_untrust")
+                }
+                activeIntent = boundIntent
+
                 gateway.untrustWorkspace(item.id)
+                val beforeConfirm = session.loadStoreOrNull()
+                    ?: return session.finish(Outcome.FAILED, attempts = attempt, detail = "store_read_failed_before_confirm")
+                if (!beforeConfirm.matchesRevoke(boundIntent)) {
+                    return session.finish(Outcome.DISABLED, attempts = attempt, detail = "revocation_cancelled")
+                }
+                if (!session.alive()) {
+                    return session.finish(Outcome.ENGINE_INACTIVE, attempts = attempt, detail = "engine_inactive")
+                }
+                if (session.remainingMs() <= 0L) {
+                    return session.finish(Outcome.BUDGET_EXHAUSTED, attempts = attempt, detail = "budget_exceeded_before_confirm")
+                }
                 val stillTrusted = gateway.getTrust(item.id)
                 if (!stillTrusted) {
                     var cancelledDuringConfirm = false
                     try {
                         session.store.update { cur ->
-                            if (!cur.matchesRevoke(intent)) {
+                            if (!cur.matchesRevoke(boundIntent)) {
                                 // 撤销/复核在途窗口用户已点“开启并恢复信任”（reEnableState 清 userOptOut 与 pendingRevocation）：
                                 // 保持 cur 原样（尤其不得回填 observedRoot 基线，否则下一次 ensure 会把服务端 trusted=false 误判为外部撤销），
                                 // 只在本 storeLock 原子块内标记取消，绝不覆盖用户最新意图。
