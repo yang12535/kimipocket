@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import java.io.File
 import java.io.FileWriter
 import java.net.HttpURLConnection
@@ -27,6 +28,9 @@ class KimiService : Service() {
 
         // 通知栏「重启引擎」动作
         const val ACTION_RESTART = "com.kimbox.action.RESTART_ENGINE"
+        // 设置页手动恢复/撤销默认工作区信任（不重启引擎，复用当前进程 token）
+        const val ACTION_TRUST_WORKSPACE = "com.kimbox.action.TRUST_WORKSPACE"
+        const val ACTION_UNTRUST_WORKSPACE = "com.kimbox.action.UNTRUST_WORKSPACE"
         private const val REQ_RESTART = 1
 
         // 固定端口让 WebView 的 localStorage（同源按端口隔离）在重启后仍然有效；
@@ -72,13 +76,45 @@ class KimiService : Service() {
             stopped = true
             process?.destroy()
         }
+        when (intent?.action) {
+            ACTION_TRUST_WORKSPACE -> triggerDefaultWorkspaceTrust()
+            ACTION_UNTRUST_WORKSPACE -> revokeDefaultWorkspaceTrust()
+        }
         if (!engineThreadRunning) {
-            engineThreadRunning = true
             stopped = false
             restartRequested = false
             startEngineThread()
         }
         return START_STICKY
+    }
+
+    /** 手动恢复开关后，若当前引擎已就绪则在后台线程立即补做信任；否则留待下次引擎启动生效。 */
+    private fun triggerDefaultWorkspaceTrust() {
+        val port = KimiState.port ?: return
+        val token = currentToken ?: return
+        val p = process ?: return
+        if (!KimiState.running || !p.isAlive) return
+        Thread {
+            com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(
+                applicationContext, port, token
+            ) { !stopped && process === p && p.isAlive }
+        }.start()
+    }
+
+    /** 手动撤销默认工作区信任：core 先 fail-closed 落盘撤销标记，再请求引擎撤销；引擎未运行时仅关开关保底。 */
+    private fun revokeDefaultWorkspaceTrust() {
+        val port = KimiState.port
+        val token = currentToken
+        val p = process
+        if (port == null || token == null || p == null || !p.isAlive || !KimiState.running) {
+            com.kimbox.upstreamcompat.UpstreamCompat.setAutoTrustEnabled(applicationContext, false)
+            return
+        }
+        Thread {
+            com.kimbox.upstreamcompat.UpstreamCompat.untrustDefaultWorkspace(
+                applicationContext, port, token
+            ) { !stopped && process === p && p.isAlive }
+        }.start()
     }
 
     /**
@@ -88,9 +124,15 @@ class KimiService : Service() {
      * 这避免了「旧线程 finally 清掉标志 → 新线程已在跑但标志为 false」的竞态。
      */
     private fun startEngineThread() {
+        selfHealed = false
+        engineThreadRunning = true
+        KimiState.engineThreadActive = true
         Thread {
             val handedOff = try { run() } catch (_: Throwable) { false }
-            if (!handedOff) engineThreadRunning = false
+            if (!handedOff) {
+                engineThreadRunning = false
+                KimiState.engineThreadActive = false
+            }
         }.start()
     }
 
@@ -117,6 +159,8 @@ class KimiService : Service() {
         } else closingWakeLock?.let { if (it.isHeld) it.release() }
         KimiState.running = false
         KimiState.url = null
+        engineThreadRunning = false
+        KimiState.engineThreadActive = false
         super.onDestroy()
     }
 
@@ -141,8 +185,8 @@ class KimiService : Service() {
                 android.util.Log.e("kimbox", "engine bootstrap failed (attempt $attempts)", t)
                 KimiState.lastError = t.stackTraceToString().take(600)
                 if (attempts >= 3) {
-                    KimiState.status = "启动失败（已自动重试 $attempts 次）。请重新打开 App；仍不行则在系统设置里清除本应用数据（会退出登录）后重试"
-                    updateNotification("启动失败：${t.message}")
+                    KimiState.status = "启动失败（已自动重试 $attempts 次）。回 App 或点通知上的「重启引擎」可再次尝试（登录态保留）；仍不行再考虑清除数据（会退出登录）"
+                    updateNotification("启动失败已暂停 · 点「重启引擎」重试")
                     return honorRestart()
                 }
                 KimiState.status = "启动失败（${t.message}），30 秒后自动重试（$attempts/3）…"
@@ -201,10 +245,12 @@ class KimiService : Service() {
 
     private fun startKimiLoop() {
         val crashTimes = ArrayDeque<Long>()
+        var consecutiveFastFailures = 0
         while (!stopped) {
             val port = pickPort()
             KimiState.status = "正在启动 Kimi 引擎…"
             updateNotification("正在启动 Kimi 引擎…")
+            val launchedAtMs = SystemClock.elapsedRealtime()
             val p = try {
                 startKimiProcess(port)
             } catch (t: Throwable) {
@@ -254,9 +300,13 @@ class KimiService : Service() {
             // 自愈判定用完整诊断尾部（8KB），不做 3 行裁剪：
             // Node 模块缺失错误的关键词常出现在输出中段，3 行截断会把它推出窗口
             val diagTail = tailOfLogForDiagnosis(logStartOffset)
-            if (looksLikeBrokenRuntime(diagTail) && trySelfHeal()) {
+            val uptimeMs = SystemClock.elapsedRealtime() - launchedAtMs
+            if (code == 0 || uptimeMs >= RuntimeHealPolicy.MAX_UPTIME_MS) consecutiveFastFailures = 0
+            else consecutiveFastFailures++
+            if (RuntimeHealPolicy.shouldSelfHeal(code, consecutiveFastFailures, uptimeMs, diagTail) && trySelfHeal()) {
                 // 自愈后是全新运行时，崩溃窗口一并清零重新计
                 crashTimes.clear()
+                consecutiveFastFailures = 0
                 continue
             }
             if (giveUpIfHopeless(crashes)) break
@@ -316,23 +366,31 @@ class KimiService : Service() {
         } catch (_: Throwable) { null }
     }
 
-    /** agent 有能力改坏自家运行时（如手工覆盖系统库），这类错误重试无用，只能重建 */
-    private fun looksLikeBrokenRuntime(logTail: String?): Boolean {
-        if (logTail == null) return false
-        return logTail.contains("CANNOT LINK EXECUTABLE") ||
-            logTail.contains("cannot locate symbol") ||
-            logTail.contains("Cannot find module") ||
-            logTail.contains("MODULE_NOT_FOUND")
-    }
-
-    /** 变砖自愈：清掉被污染的 usr/ 重解压（home/ 登录态不动）。每次服务运行只自愈一次，防死循环 */
+    /**
+     * 变砖自愈：清掉被污染的 usr/ 重解压（home/ 登录态不动）。每次服务运行只自愈一次，防死循环。
+     * 触发前先把当前 dpkg 已安装包清单写入 logs/self-heal-packages.txt，便于事后找回自装 apt 包。
+     */
     private var selfHealed = false
     private fun trySelfHeal(): Boolean {
         if (selfHealed) return false
         selfHealed = true
         return try {
-            KimiState.status = "检测到运行时损坏，正在自动修复（重装引擎，不影响登录）…"
+            KimiState.status = "检测到引擎运行时连续启动损坏，正在自动修复（重装 usr，登录态保留）…"
             updateNotification("运行时损坏，正在自动修复…")
+            try {
+                val statusFile = File(filesDir, "usr/var/lib/dpkg/status")
+                val pkgs = if (statusFile.isFile) RuntimeHealPolicy.installedPackages(statusFile.readText()) else emptyList()
+                File(filesDir, "logs").mkdirs()
+                File(filesDir, "logs/self-heal-packages.txt").writeText(
+                    buildString {
+                        append("# 自愈重置 usr/ 前 dpkg 已安装包清单（共 ${pkgs.size} 个，含预装包；可在修复后对照 apt install 补装自装包）\n")
+                        pkgs.forEach { append(it).append('\n') }
+                    }
+                )
+                android.util.Log.w("kimbox", "runtime self-heal: recorded ${pkgs.size} dpkg packages before resetting usr/")
+            } catch (e: Throwable) {
+                android.util.Log.w("kimbox", "runtime self-heal: failed to record dpkg package list", e)
+            }
             // 旧树必须整体离开 usr/，否则 .rt_version 幸存会让 ensureInstalled 直接跳过安装。
             // 原子改名到 cache 后再尽力清理，内部权限异常的条目不再阻断自愈。
             if (!retireRecursivelyNoFollow(File(filesDir, "usr"), cacheDir)) {
@@ -350,9 +408,10 @@ class KimiService : Service() {
 
     private fun giveUpIfHopeless(crashes: Int): Boolean {
         if (crashes < MAX_CRASHES) return false
-        KimiState.status = "引擎在 10 分钟内崩溃 $crashes 次，已停止自动重启。请重新打开 App；仍不行则在系统设置里清除本应用数据（会退出登录）后重试"
-        updateNotification("引擎反复崩溃，已停止。请重新打开 App")
-        stopSelf()
+        // 不再 stopSelf()：保留前台服务与通知栏「重启引擎」按钮；线程自然退出后
+        // engineThreadActive=false，用户回 App（onNewIntent/onResume）、点通知动作或设置内按钮均可拉起。
+        KimiState.status = "引擎在 10 分钟内崩溃 $crashes 次，已暂停自动重启。回 App 会自动再试，也可点通知上的「重启引擎」（登录态保留）"
+        updateNotification("引擎反复崩溃已暂停 · 点「重启引擎」恢复")
         return true
     }
 

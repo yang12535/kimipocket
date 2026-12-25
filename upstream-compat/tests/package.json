@@ -1,0 +1,15 @@
+{
+  "name": "kimipocket-upstream-compat-verify",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Locked browser-verification dependencies for upstream-compat .cjs scripts (manual Chromium/KCC layer, not default CI)",
+  "scripts": {
+    "preflight": "node run-verify.cjs --preflight",
+    "verify:desktop-settings": "node run-verify.cjs desktop-settings",
+    "verify:keyboard": "node run-verify.cjs keyboard",
+    "verify:all": "node run-verify.cjs all"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

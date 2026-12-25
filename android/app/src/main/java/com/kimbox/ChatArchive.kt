@@ -97,7 +97,7 @@ internal object ChatArchive {
                         appendLine("- original.txt 保留微信导出的原始正文。附件按消息首次引用编号，未匹配的文件排在末尾。")
                         appendLine("- attachments 仅含按文件名确认的路径。单个匹配时也保留旧字段 attachment。")
                         appendLine("- attachment_candidate 仅按分享顺序推测，无法确认发送人。空数组不代表原消息没有附件。")
-                        appendLine("- 发言人头后至少两个空行、且下一非空行可识别为新发言人头时，前一条空正文保留发送人与时间，text 写占位 [未导出正文] 并标 body_missing: true。孤立头行后无新发言人头（直接遇日期分隔或文件结束）时按普通文本行保留。")
+                        appendLine("- 发言人头后未出现正文且下一非空行可识别为新发言人头时，若头后有两个及以上空行，或仅一个空行但候选头后还接空行分隔与后续非空消息体，前一条空正文保留发送人与时间，text 写占位 [未导出正文] 并标 body_missing: true。孤立头行（直接遇日期分隔或文件结束）以及无后续消息体证据的单空行尾行按普通文本行保留。")
                         appendLine("- 若分享正文与附件未包含合并转发卡片的内层图文（如部分客户端的「邮件发送」），本归档无法补回。")
                         appendLine()
                         appendLine("## 附件（${entries.size}）")

@@ -1,0 +1,1102 @@
+{
+  "schemaVersion": 1,
+  "status": "frozen-issue36-p0-p2",
+  "generatedAgainst": {
+    "head": "6c7c8b8fb227422c524685b38a5f09be99fd8219",
+    "branch": "release/0.5.5-spdev.3",
+    "note": "所有 removalProfiles 的 replaceOnce old 锚点在生成时于当前冻结工作树模拟执行，且 count==1。原生文件含 P0/P1/P2 自有修复，整拆后与 HEAD 不逐字节一致是预期；验收以 0 补丁残留 + testDebugUnitTest/lintDebug 全绿为准。测试基线总数与各 profile 相对差值由 testExpectations 与 README 记录实测值。",
+    "baselineMeasured": {
+      "testDebugUnitTest": "245 tests / 32 classes / 0 failures / 0 errors / 0 skipped (no -I / -P)",
+      "lintDebug": "0 errors, 17 warnings",
+      "gradleFlags": "--no-daemon -Dkotlin.incremental=false -Dkotlin.compiler.execution.strategy=in-process --max-workers=2 --no-parallel --offline --no-build-cache --rerun-tasks",
+      "matrixLocation": "fresh /tmp copies per scenario (zero prior build outputs), flock /tmp/issue36-gradle.lock, no assembleRelease, phone untouched"
+    }
+  },
+  "scopeRule": {
+    "belongsHere": "替上游 Kimi Code 尚未修复或尚未发布的行为兜底、且官方修复并实测后应拆除的临时兼容代码；门面统一为 com.kimbox.upstreamcompat.UpstreamCompat。",
+    "doesNotBelongHere": [
+      "App 自有 bug 修复（问题 4 微信解析、P0-1 通知协议客户端、P0-2 引擎恢复、P0-3 SemVer 更新检查）",
+      "Termux 包管理器与 com.termux→com.kimbox 包名/前缀改写（平台永久地基）",
+      "App 自有产品集成与运行时生命周期策略（内置 RemoteControlActivity 官方 RC 路由、引擎自愈、server.token/banner/healthz 契约适配）"
+    ]
+  },
+  "sourceSets": {
+    "gradleFile": "android/app/build.gradle.kts",
+    "exactBlock": "\n// 上游兼容补丁独立放在 upstream-compat/，官方修复后按该目录 README 整目录拆除。\nval upstreamCompat = rootProject.file(\"../upstream-compat\")\nandroid.sourceSets.getByName(\"main\").apply {\n    java.srcDir(upstreamCompat.resolve(\"android\"))\n    assets.srcDir(upstreamCompat.resolve(\"assets\"))\n}\nandroid.sourceSets.getByName(\"test\").java.srcDir(upstreamCompat.resolve(\"tests\"))\n",
+    "javaMainDir": "upstream-compat/android",
+    "assetsMainDir": "upstream-compat/assets",
+    "javaTestDir": "upstream-compat/tests",
+    "facadeFile": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+    "facade": "com.kimbox.upstreamcompat.UpstreamCompat"
+  },
+  "selfManagedFiles": [
+    "README.md",
+    "manifest.json",
+    "tests/verify_manifest.py",
+    "tests/package.json",
+    "tests/package-lock.json",
+    "tests/run-verify.cjs"
+  ],
+  "nativeHooks": [
+    {
+      "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+      "id": "import",
+      "anchor": "import com.kimbox.upstreamcompat.UpstreamCompat\n",
+      "line": 35,
+      "feature": "facade"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+      "id": "shouldOverrideUrlLoading",
+      "anchor": "                if (UpstreamCompat.shouldOverrideUrlLoading(this@MainActivity, view, u.toString(), request.isForMainFrame, palette.dark)) {\n                    return true\n                }\n",
+      "line": 167,
+      "feature": "p2"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+      "id": "onPageFinishedCall",
+      "anchor": "                UpstreamCompat.onPageFinished(view, url)\n",
+      "line": 190,
+      "feature": "p1_p3"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+      "id": "doUpdateVisitedHistory",
+      "anchor": "\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n",
+      "line": 193,
+      "feature": "p2_local"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+      "id": "settingsMenuRow",
+      "anchor": "            UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })",
+      "line": 444,
+      "feature": "p3"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+      "id": "onBackPressed",
+      "anchor": "        UpstreamCompat.handleBackPressed(web) { settingsConsumed ->",
+      "line": 1349,
+      "feature": "p3"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+      "id": "autoTrustSettingsRow",
+      "anchor": "            run {\n                val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)\n                val optOut = UpstreamCompat.isUserOptOut(this)\n                val effectiveOn = autoTrust && !optOut\n                val sub = when {\n                    optOut && autoTrust -> \"已检测到撤销信任，后续启动不再擅自改回 · 点此恢复\"\n                    !autoTrust -> \"已关闭 · 默认工作目录需在网页里手动信任\"\n                    else -> \"信任自带 workspace 目录（会加载其中 MCP 与权限规则）\"\n                }\n                Ui.row(this, p, \"✓\", \"自动信任默认工作区\", sub,\n                    inCard = true, trailing = null,\n                    trailingView = Ui.pill(this, p,\n                        if (effectiveOn) \"已开启\" else if (optOut && autoTrust) \"已暂停\" else \"已关闭\",\n                        if (effectiveOn) p.ok else p.sub, showDot = true)) {\n                    showWorkspaceTrustDialog()\n                }\n            },\n",
+      "line": 527,
+      "feature": "p5"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+      "id": "showWorkspaceTrustDialog",
+      "anchor": "\n    private fun showWorkspaceTrustDialog() {\n        val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)\n        val optOut = UpstreamCompat.isUserOptOut(this)\n        val stateText = when {\n            optOut && autoTrust -> \"当前状态：已因手动撤销信任而暂停（重启引擎也不会擅自改回）\"\n            !autoTrust -> \"当前状态：已关闭自动信任\"\n            else -> \"当前状态：已开启自动信任\"\n        }\n        val msg = \"仅自动登记并信任 App 自带的默认工作目录 Android/data/com.kimbox/files/workspace\" +\n            \"（跳过符号链接、只请求 127.0.0.1、不跟随重定向）。不会关闭全局 workspace.requireTrust，\" +\n            \"也不会设置 KIMI_CODE_TRUST_WORKSPACE，其他目录仍需在网页里手动信任。\\n\\n\" +\n            \"注意：目录一旦被信任，Kimi Code 会加载其中的项目级 .mcp.json、.kimi-code/mcp.json、\" +\n            \".kimi-code/local.toml 权限规则与项目说明。可先在「本机终端」用 ls -la 和 cat 检查这些文件。\\n\\n\" + stateText\n        val b = AlertDialog.Builder(this)\n            .setTitle(\"自动信任默认工作区\")\n            .setMessage(msg)\n            .setNegativeButton(\"取消\", null)\n        if (autoTrust && !optOut) {\n            b.setPositiveButton(\"关闭自动信任\") { _, _ ->\n                UpstreamCompat.setAutoTrustEnabled(this, false)\n                Toast.makeText(this, \"已关闭默认工作区自动信任\", Toast.LENGTH_SHORT).show()\n            }\n        } else {\n            b.setPositiveButton(\"开启并恢复信任\") { _, _ ->\n                UpstreamCompat.setAutoTrustEnabled(this, true)\n                try {\n                    startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_TRUST_WORKSPACE))\n                } catch (_: Exception) {}\n                Toast.makeText(this, \"已恢复自动信任；引擎运行中会立即补做信任\", Toast.LENGTH_SHORT).show()\n            }\n        }\n        b.setNeutralButton(\"撤销当前信任\") { _, _ ->\n            AlertDialog.Builder(this)\n                .setTitle(\"撤销当前工作区信任？\")\n                .setMessage(\"将立即撤销默认工作目录的持久化信任并记录撤销标记（之后不会再被自动信任改回，除非你手动开启并恢复）。\")\n                .setPositiveButton(\"撤销信任\") { _, _ ->\n                    try {\n                        startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_UNTRUST_WORKSPACE))\n                    } catch (_: Exception) {}\n                    Toast.makeText(this, \"已提交撤销信任请求\", Toast.LENGTH_SHORT).show()\n                }\n                .setNegativeButton(\"取消\", null)\n                .show()\n        }\n        b.show()\n    }\n",
+      "line": 541,
+      "feature": "p5"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+      "id": "pollerFirstTrustNotice",
+      "anchor": "                if (UpstreamCompat.consumeFirstTrustNotice(this@MainActivity)) {\n                    Toast.makeText(this@MainActivity, \"已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 维护中关闭或撤销）\", Toast.LENGTH_LONG).show()\n                }\n",
+      "line": 969,
+      "feature": "p5"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/RemoteControlActivity.kt",
+      "id": "onPageFinished",
+      "anchor": "                com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)\n",
+      "line": 177,
+      "feature": "p1_p3"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/KimiService.kt",
+      "id": "trustActionConstants",
+      "anchor": "        // 设置页手动恢复/撤销默认工作区信任（不重启引擎，复用当前进程 token）\n        const val ACTION_TRUST_WORKSPACE = \"com.kimbox.action.TRUST_WORKSPACE\"\n        const val ACTION_UNTRUST_WORKSPACE = \"com.kimbox.action.UNTRUST_WORKSPACE\"\n",
+      "line": 31,
+      "feature": "p5"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/KimiService.kt",
+      "id": "trustWhenActions",
+      "anchor": "        when (intent?.action) {\n            ACTION_TRUST_WORKSPACE -> triggerDefaultWorkspaceTrust()\n            ACTION_UNTRUST_WORKSPACE -> revokeDefaultWorkspaceTrust()\n        }\n",
+      "line": 79,
+      "feature": "p5"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/KimiService.kt",
+      "id": "trustHelperFunctions",
+      "anchor": "    /** 手动恢复开关后，若当前引擎已就绪则在后台线程立即补做信任；否则留待下次引擎启动生效。 */\n    private fun triggerDefaultWorkspaceTrust() {\n        val port = KimiState.port ?: return\n        val token = currentToken ?: return\n        val p = process ?: return\n        if (!KimiState.running || !p.isAlive) return\n        Thread {\n            com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(\n                applicationContext, port, token\n            ) { !stopped && process === p && p.isAlive }\n        }.start()\n    }\n\n    /** 手动撤销默认工作区信任：core 先 fail-closed 落盘撤销标记，再请求引擎撤销；引擎未运行时仅关开关保底。 */\n    private fun revokeDefaultWorkspaceTrust() {\n        val port = KimiState.port\n        val token = currentToken\n        val p = process\n        if (port == null || token == null || p == null || !p.isAlive || !KimiState.running) {\n            com.kimbox.upstreamcompat.UpstreamCompat.setAutoTrustEnabled(applicationContext, false)\n            return\n        }\n        Thread {\n            com.kimbox.upstreamcompat.UpstreamCompat.untrustDefaultWorkspace(\n                applicationContext, port, token\n            ) { !stopped && process === p && p.isAlive }\n        }.start()\n    }\n\n",
+      "line": 91,
+      "feature": "p5"
+    },
+    {
+      "file": "android/app/src/main/java/com/kimbox/KimiService.kt",
+      "id": "startLoopTrustAndUiReady",
+      "anchor": "            if (token != null) {\n                currentToken = token\n                com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(applicationContext, port, token) { !stopped && process === p && p.isAlive }\n            }\n            val engineUiReady = com.kimbox.upstreamcompat.WorkspaceTrustCore.shouldPublishEngineUi(token != null, stopped, process === p, p.isAlive)\n            if (engineUiReady) {\n",
+      "line": 264,
+      "feature": "p5"
+    },
+    {
+      "file": "android/app/build.gradle.kts",
+      "id": "sourceSets",
+      "anchor": "\n// 上游兼容补丁独立放在 upstream-compat/，官方修复后按该目录 README 整目录拆除。\nval upstreamCompat = rootProject.file(\"../upstream-compat\")\nandroid.sourceSets.getByName(\"main\").apply {\n    java.srcDir(upstreamCompat.resolve(\"android\"))\n    assets.srcDir(upstreamCompat.resolve(\"assets\"))\n}\nandroid.sourceSets.getByName(\"test\").java.srcDir(upstreamCompat.resolve(\"tests\"))\n",
+      "line": 120,
+      "feature": "all"
+    }
+  ],
+  "rootDocsHooks": [
+    {
+      "file": "README.md",
+      "id": "treeBlock",
+      "exactBlock": "\nupstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目录（键盘滑光标护栏、\n                             #   本地假设备切换与官方 code-rc 链接进内置远控、手机叠层完整设置、\n                             #   可撤销的默认工作区自动信任）。官方修复后按 upstream-compat/README.md 拆除\n",
+      "removedByProfiles": [
+        "remove_all_5_steps"
+      ],
+      "replacedWithoutP5ByProfiles": [
+        "remove_problem_5_only"
+      ]
+    },
+    {
+      "file": "README.md",
+      "id": "techBullet",
+      "exactBlock": "\n- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置「模型」分组「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`；④ 引擎就绪后、WebView 加载前经官方 REST 登记 App 默认 `workspace/` 工作区并自动信任（只信任该目录，不改全局 `workspace.requireTrust`、不设 `KIMI_CODE_TRUST_WORKSPACE`；持久化尊重用户撤销 opt-out，支持设置页开关/恢复/撤销与首次一次性提示）。\n",
+      "removedByProfiles": [
+        "remove_all_5_steps"
+      ],
+      "replacedWithoutP5ByProfiles": [
+        "remove_problem_5_only"
+      ]
+    },
+    {
+      "file": "README.md",
+      "id": "defaultTrustBlock",
+      "exactBlock": "- **默认工作区自动信任与撤销（边界与开关明示）**：\n  - 自动范围严格限定为 App 自带的唯一默认目录 `Android/data/com.kimbox/files/workspace`（优先 `getExternalFilesDir`，回退 `filesDir`）：拒绝根路径 `/`、跳过符号链接、只向 `127.0.0.1` 引擎端口发请求、不跟随重定向，不修改全局 `workspace.requireTrust`、不设置 `KIMI_CODE_TRUST_WORKSPACE`，也不需要 root。其他自加目录仍需在网页里手动信任。\n  - 信任意味着什么：目录被信任后，KCC 会加载其中的项目级 `.mcp.json`、`.kimi-code/mcp.json`、`.kimi-code/local.toml` 权限规则与项目说明。该目录位于外部应用私有存储（旧存储策略或用户授予存储权限场景下可写面更大），不要在未检查的情况下把来路不明的项目文件放进 `workspace/`。可在「本机终端」用 `ls -la` / `cat` 查看上述配置文件。\n  - 开关、撤销与恢复：原生设置「维护 → 自动信任默认工作区」提供自动信任开关、「开启并恢复信任」（手动恢复按钮，引擎运行中无需重启即后台立即补做信任）以及「撤销当前信任」（先落盘撤销标记再调官方 `POST /api/v1/workspaces/{id}/untrust`；引擎未运行时保底关闭自动开关）。上游撤销信任直接删除信任记录文件、本身不写“曾撤销”墓碑，因此 App 在曾确认该路径已自动/手动信任（`everAutoTrusted` + `observedRoot`）的前提下，若后续启动通过 HTTP 200 明确读到 `trusted=false`（网络异常/超时绝不误判），会持久化 `userOptOut` 撤销标记，后续启动不再擅自改回（等价于尊重 `/untrust`/untrust 撤销语义）。若用户在官方 UI 手动重新信任，上游信任本身已立即生效；App 在恢复自动管理（点「开启并恢复信任」或开启开关）前保持暂停写入状态，不再自动改动。\n  - 首次轻提示与启动预算：首次自动信任写入并复核成功后只弹一次轻量 Toast 告知已信任及会加载的配置类型（设置项中仍可随时关闭）。自动登记/信任在服务后台线程、WebView 加载 URL 前执行（避免前端先缓存 `trusted=false` 或闪出信任弹窗），总预算上限约 8s（单次 connect ≤1.5s、read ≤3s，退避切片 ≤100ms 检查进程活性与开关/撤销状态）；超时/预算耗尽只记录 `outcome`/`elapsedMs`/`attempts` 并返回 `false`，不影响后续 `engineUiReady` 判定——只要 token 与进程仍健康就照常发布 UI，引擎子进程不会被杀也不被无限阻塞。\n",
+      "removedByProfiles": [
+        "remove_all_5_steps",
+        "remove_problem_5_only"
+      ]
+    }
+  ],
+  "components": [
+    {
+      "id": "keyboard-swipe-guard",
+      "issue36": "问题 1",
+      "category": "temporary-upstream-workaround",
+      "removalCondition": "升级引擎并在真机用微信输入法实测边界方向键不逃逸、软键盘不收起、候选翻页正常，或上游 composer 已消费边界方向键",
+      "files": [
+        "android/com/kimbox/upstreamcompat/KeyboardSwipeCompat.kt",
+        "assets/upstream-compat/composer-arrow-guard.js",
+        "tests/keyboard_swipe_verify.cjs",
+        "KEYBOARD-SWIPE.md"
+      ],
+      "sharedFileList": [
+        "tests/com/kimbox/SettingsBridgeIssue36Test.kt"
+      ],
+      "removalProfiles": [
+        "remove_problem_1_only",
+        "remove_problem_1_then_3",
+        "remove_problem_3_then_1",
+        "remove_all_5_steps"
+      ]
+    },
+    {
+      "id": "device-switch-and-official-rc",
+      "issue36": "问题 2（本地假切换为临时补丁；OfficialRcDevice 为产品共置可选集成）",
+      "category": "mixed-temporary-and-product-co-located",
+      "removalCondition": "上游含 #6959 的 bundle 实测确认本地假 /devices/<id> 不再产生；OfficialRcDevice 是否保留由产品决定（整拆 remove_all 会一并拆除）",
+      "files": [
+        "android/com/kimbox/upstreamcompat/DeviceRoute.kt",
+        "android/com/kimbox/upstreamcompat/DeviceSwitchCompat.kt",
+        "tests/com/kimbox/upstreamcompat/DeviceRouteTest.kt",
+        "tests/com/kimbox/DeviceSwitchIssue36Test.kt"
+      ],
+      "sharedFileList": [],
+      "removalProfiles": [
+        "remove_problem_2_local_fake_only",
+        "remove_problem_2_entirely",
+        "remove_all_5_steps"
+      ],
+      "knownLimitation": "remove_problem_2_local_fake_only 用 LocalFakeDevice -> false 停用入口，DeviceRoute/DeviceSwitchCompat/cleanLocalRoute 分类与清理辅助保留为低活跃代码且 DeviceRouteTest 仍测纯分类器（拦截停用由 MainActivity/UpstreamCompat 静态断言与编译保证）。"
+    },
+    {
+      "id": "mobile-full-settings-bridge",
+      "issue36": "问题 3",
+      "category": "temporary-upstream-workaround",
+      "removalCondition": "官方手机 UI 自带入口能直接打开完整 SettingsDialog 且真机验证常用项可改可存",
+      "files": [
+        "android/com/kimbox/upstreamcompat/DesktopSettingsCompat.kt",
+        "assets/upstream-compat/desktop-settings-open.js",
+        "assets/upstream-compat/desktop-settings-guard.js",
+        "assets/upstream-compat/desktop-settings-back.js",
+        "tests/desktop_settings_verify.cjs",
+        "DESKTOP-SETTINGS.md"
+      ],
+      "sharedFileList": [
+        "tests/com/kimbox/SettingsBridgeIssue36Test.kt"
+      ],
+      "removalProfiles": [
+        "remove_problem_3_only",
+        "remove_problem_1_then_3",
+        "remove_problem_3_then_1",
+        "remove_all_5_steps"
+      ]
+    },
+    {
+      "id": "default-workspace-trust-with-p2-3-policy",
+      "issue36": "问题 5 + P2-3 撤销记忆/开关/首次提示",
+      "category": "temporary-upstream-workaround-with-app-policy",
+      "removalCondition": "全新临时 HOME（覆盖有/无种子两种情况）实测内置 kimi web 默认提供可用默认工作区且不弹信任拦截，并确认上游默认行为符合移动端预期",
+      "files": [
+        "android/com/kimbox/upstreamcompat/WorkspaceTrustCompat.kt",
+        "tests/com/kimbox/upstreamcompat/WorkspaceTrustCompatTest.kt",
+        "tests/com/kimbox/WorkspaceTrustIssue36Test.kt",
+        "tests/com/kimbox/WorkspaceTrustSettingsIssue36Test.kt",
+        "WORKSPACE-TRUST.md"
+      ],
+      "sharedFileList": [],
+      "removalProfiles": [
+        "remove_problem_5_only",
+        "remove_all_5_steps"
+      ],
+      "couplings": [
+        "KimiService 除 startKimiLoop 外还有 ACTION_TRUST/UNTRUST 常量、when 分支、trigger/revoke 两个私有方法；MainActivity 有维护组设置行、showWorkspaceTrustDialog、poller 首次提示块；UpstreamCompat 有 8 个信任门面方法——本 manifest 与 README 已全部列入删除/替换锚点并实测编译。",
+        "P2-3 运行期 SharedPreferences 文件 kimipocket_upstream_compat 属设备私有数据，不在源码目录内；拆除源码不会触发任何重信任（代码已删）。"
+      ]
+    },
+    {
+      "id": "cjs-runner-and-test-infra",
+      "issue36": "P2-4 验证脚本 runner 与依赖锁定",
+      "category": "test-tooling-in-upstream-compat",
+      "files": [
+        "tests/package.json",
+        "tests/package-lock.json",
+        "tests/run-verify.cjs"
+      ],
+      "sharedFileList": [],
+      "removalProfiles": [
+        "remove_all_5_steps"
+      ]
+    }
+  ],
+  "externalUpstreamWorkarounds": [
+    {
+      "id": "oauth-refresh-drain-guard",
+      "category": "temporary-upstream-lifecycle-workaround-outside-folder",
+      "statusInManifest": "tracked-only-not-in-removalProfiles",
+      "files": [
+        "runtime/hooks/usr/libexec/kimbox-oauth-guard.mjs",
+        "runtime/tests/oauth-guard.test.mjs",
+        "runtime/tests/oauth-shutdown-worker.mjs"
+      ],
+      "summary": "P1-1 已把核心 track/drain 锚点与诊断 RESPONSE/GRANT_HELPER 解耦（guard_enabled / guard_enabled_no_diag / unsupported_engine fail-open，UI 红横幅告警）；物理路径保持 usr/libexec/kimbox-oauth-guard.mjs，KimiService 通过 --import 挂载，删除文件必须先删 --import 否则 Node 启动失败。",
+      "testsBaseline": "node --test runtime/tests/oauth-guard.test.mjs：带 KCC 2.11.0 bundle 8/8 pass、不带 7/7 pass；deb hooks 127 pass。"
+    }
+  ],
+  "appOwnedOrPermanentExclusions": [
+    {
+      "id": "termux-prefix-rewrite",
+      "reason": "com.termux→com.kimbox 等长 deb 重写与 patch_runtime.py 是包管理地基，永久保留"
+    },
+    {
+      "id": "wechat-transcript-parse",
+      "reason": "问题 4 微信消息解析为自有 bug，永久修在 ChatTranscript/ChatAttachmentIndex（含 P2-1 后续解析增强）"
+    },
+    {
+      "id": "p0-owned-fixes",
+      "reason": "P0-1 通知协议（TaskNotificationClient/TaskCompletionMonitor）、P0-2 引擎恢复（含 RuntimeHealPolicy 自愈收紧）、P0-3 SemVer 更新检查（AppVersion/TelemetryConfig 等）均属 App 自有修复，拆 upstream-compat 时全部保留"
+    },
+    {
+      "id": "p1-p2-owned-features",
+      "reason": "OAuth 护栏、遥测开关（TelemetryConfig）、P1-2 停机窗口 about:blank、P2-2 中转站导入修复、P2-6 资产哈希门禁（preReleaseBuild 挂 verify-assets.sh，不影响 testDebugUnitTest/lintDebug）均保留原生/运行时不随本目录拆除"
+    }
+  ],
+  "profileMeta": {
+    "remove_problem_1_only": {
+      "expectedRemovedTests": 5,
+      "expectedTestsFormula": "N_base - 5",
+      "tasks": ":app:testDebugUnitTest",
+      "alsoVerifyLintDebug": false,
+      "measuredTests": 240,
+      "measuredClasses": 31,
+      "measuredFailures": 0,
+      "measuredErrors": 0,
+      "measuredSkipped": 0,
+      "measuredCheckRemovedPass": true,
+      "measuredApplyRc": 0,
+      "measuredFromCacheCount": 0
+    },
+    "remove_problem_3_only": {
+      "expectedRemovedTests": 5,
+      "expectedTestsFormula": "N_base - 5",
+      "tasks": ":app:testDebugUnitTest",
+      "alsoVerifyLintDebug": false,
+      "measuredTests": 240,
+      "measuredClasses": 31,
+      "measuredFailures": 0,
+      "measuredErrors": 0,
+      "measuredSkipped": 0,
+      "measuredCheckRemovedPass": true,
+      "measuredApplyRc": 0,
+      "measuredFromCacheCount": 0
+    },
+    "remove_problem_1_then_3": {
+      "expectedRemovedTests": 5,
+      "expectedTestsFormula": "N_base - 5",
+      "tasks": ":app:testDebugUnitTest",
+      "alsoVerifyLintDebug": false,
+      "measuredTests": 240,
+      "measuredClasses": 31,
+      "measuredFailures": 0,
+      "measuredErrors": 0,
+      "measuredSkipped": 0,
+      "measuredCheckRemovedPass": true,
+      "measuredApplyRc": 0,
+      "measuredFromCacheCount": 0
+    },
+    "remove_problem_3_then_1": {
+      "expectedRemovedTests": 5,
+      "expectedTestsFormula": "N_base - 5",
+      "tasks": ":app:testDebugUnitTest",
+      "alsoVerifyLintDebug": false,
+      "measuredTests": 240,
+      "measuredClasses": 31,
+      "measuredFailures": 0,
+      "measuredErrors": 0,
+      "measuredSkipped": 0,
+      "measuredCheckRemovedPass": true,
+      "measuredApplyRc": 0,
+      "measuredFromCacheCount": 0
+    },
+    "remove_problem_2_local_fake_only": {
+      "expectedRemovedTests": 10,
+      "expectedTestsFormula": "N_base - 10",
+      "tasks": ":app:testDebugUnitTest",
+      "alsoVerifyLintDebug": false,
+      "measuredTests": 235,
+      "measuredClasses": 31,
+      "measuredFailures": 0,
+      "measuredErrors": 0,
+      "measuredSkipped": 0,
+      "measuredCheckRemovedPass": true,
+      "measuredApplyRc": 0,
+      "measuredFromCacheCount": 0
+    },
+    "remove_problem_2_entirely": {
+      "expectedRemovedTests": 17,
+      "expectedTestsFormula": "N_base - 17",
+      "tasks": ":app:testDebugUnitTest",
+      "alsoVerifyLintDebug": false,
+      "measuredTests": 228,
+      "measuredClasses": 30,
+      "measuredFailures": 0,
+      "measuredErrors": 0,
+      "measuredSkipped": 0,
+      "measuredCheckRemovedPass": true,
+      "measuredApplyRc": 0,
+      "measuredFromCacheCount": 0
+    },
+    "remove_problem_5_only": {
+      "expectedRemovedTests": 45,
+      "expectedTestsFormula": "N_base - 45",
+      "tasks": ":app:testDebugUnitTest",
+      "alsoVerifyLintDebug": true,
+      "measuredTests": 200,
+      "measuredClasses": 29,
+      "measuredFailures": 0,
+      "measuredErrors": 0,
+      "measuredSkipped": 0,
+      "measuredCheckRemovedPass": true,
+      "measuredApplyRc": 0,
+      "measuredFromCacheCount": 0,
+      "measuredLintSeverityCounts": {
+        "Warning": 17
+      }
+    },
+    "remove_all_5_steps": {
+      "expectedRemovedTests": 67,
+      "expectedTestsFormula": "N_base - 67 (= N_app)",
+      "tasks": ":app:testDebugUnitTest",
+      "alsoVerifyLintDebug": true,
+      "measuredTests": 178,
+      "measuredClasses": 26,
+      "measuredFailures": 0,
+      "measuredErrors": 0,
+      "measuredSkipped": 0,
+      "measuredCheckRemovedPass": true,
+      "measuredApplyRc": 0,
+      "measuredFromCacheCount": 0,
+      "measuredLintSeverityCounts": {
+        "Warning": 17
+      }
+    }
+  },
+  "removalProfiles": {
+    "remove_problem_1_only": [
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/KeyboardSwipeCompat.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/composer-arrow-guard.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/keyboard_swipe_verify.cjs"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/KEYBOARD-SWIPE.md"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/SettingsBridgeIssue36Test.kt"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p1 remove keyboard facade call",
+        "old": "        KeyboardSwipeCompat.onPageFinished(webView, url)\n",
+        "new": ""
+      }
+    ],
+    "remove_problem_3_only": [
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/DesktopSettingsCompat.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/desktop-settings-open.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/desktop-settings-guard.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/desktop-settings-back.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/desktop_settings_verify.cjs"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/DESKTOP-SETTINGS.md"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/SettingsBridgeIssue36Test.kt"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 openOfficialSettings",
+        "old": "    @JvmStatic\n    fun openOfficialSettings(activity: Activity, webView: WebView) {\n        DesktopSettingsCompat.openOfficialSettings(activity, webView)\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 settingsMenuRow",
+        "old": "    @JvmStatic\n    fun settingsMenuRow(activity: Activity, p: Ui.Palette, webView: WebView, beforeOpen: () -> Unit): View {\n        return Ui.row(\n            activity, p, \"⚙\", \"官方完整设置\",\n            \"通用、账户、模型供应商、SSH、插件、实验室等完整设置\",\n            inCard = true,\n        ) {\n            beforeOpen()\n            openOfficialSettings(activity, webView)\n        }\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 handleBackPressed",
+        "old": "    @JvmStatic\n    fun handleBackPressed(webView: WebView, onResult: (consumed: Boolean) -> Unit) {\n        DesktopSettingsCompat.handleBack(webView, onResult)\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 facade onPageFinished line",
+        "old": "        DesktopSettingsCompat.onPageFinished(webView, url)\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p3 restore model group",
+        "old": "        sheet.group(\"模型\",\n            Ui.row(this, p, \"◇\", \"供应商与模型\",\n                if (provCount.isEmpty()) \"接入 OpenAI / Anthropic 兼容接口\"\n                else \"${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型\",\n                inCard = true) { sheet.dismiss(); providerSheets.showList() },\n            UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })\n",
+        "new": "        sheet.group(\"模型\",\n            Ui.row(this, p, \"◇\", \"供应商与模型\",\n                if (provCount.isEmpty()) \"接入 OpenAI / Anthropic 兼容接口\"\n                else \"${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型\",\n                inCard = true) { sheet.dismiss(); providerSheets.showList() })\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p3 restore onBackPressed",
+        "old": "    @Deprecated(\"Deprecated in Java\")\n    override fun onBackPressed() {\n        if (!::web.isInitialized) { moveTaskToBack(true); return }\n        UpstreamCompat.handleBackPressed(web) { settingsConsumed ->\n            if (settingsConsumed || isFinishing || isDestroyed) return@handleBackPressed\n            // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；\n            // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了\n            web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->\n                val desc = r?.trim('\"').orEmpty()\n                if (desc.isNotEmpty() && r != \"null\") {\n                    android.util.Log.i(\"kimbox\", \"back: closed web overlay $desc\")\n                    return@evaluateJavascript\n                }\n                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)\n            }\n        }\n    }\n",
+        "new": "    @Deprecated(\"Deprecated in Java\")\n    override fun onBackPressed() {\n        if (!::web.isInitialized) { moveTaskToBack(true); return }\n        // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；\n        // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了\n        web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->\n            val desc = r?.trim('\"').orEmpty()\n            if (desc.isNotEmpty() && r != \"null\") {\n                android.util.Log.i(\"kimbox\", \"back: closed web overlay $desc\")\n                return@evaluateJavascript\n            }\n            if (web.canGoBack()) web.goBack() else moveTaskToBack(true)\n        }\n    }\n"
+      }
+    ],
+    "remove_problem_1_then_3": [
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/KeyboardSwipeCompat.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/composer-arrow-guard.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/keyboard_swipe_verify.cjs"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/KEYBOARD-SWIPE.md"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/SettingsBridgeIssue36Test.kt"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p1 remove keyboard facade call",
+        "old": "        KeyboardSwipeCompat.onPageFinished(webView, url)\n",
+        "new": ""
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/DesktopSettingsCompat.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/desktop-settings-open.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/desktop-settings-guard.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/desktop-settings-back.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/desktop_settings_verify.cjs"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/DESKTOP-SETTINGS.md"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 openOfficialSettings",
+        "old": "    @JvmStatic\n    fun openOfficialSettings(activity: Activity, webView: WebView) {\n        DesktopSettingsCompat.openOfficialSettings(activity, webView)\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 settingsMenuRow",
+        "old": "    @JvmStatic\n    fun settingsMenuRow(activity: Activity, p: Ui.Palette, webView: WebView, beforeOpen: () -> Unit): View {\n        return Ui.row(\n            activity, p, \"⚙\", \"官方完整设置\",\n            \"通用、账户、模型供应商、SSH、插件、实验室等完整设置\",\n            inCard = true,\n        ) {\n            beforeOpen()\n            openOfficialSettings(activity, webView)\n        }\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 handleBackPressed",
+        "old": "    @JvmStatic\n    fun handleBackPressed(webView: WebView, onResult: (consumed: Boolean) -> Unit) {\n        DesktopSettingsCompat.handleBack(webView, onResult)\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 facade onPageFinished line",
+        "old": "        DesktopSettingsCompat.onPageFinished(webView, url)\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 remove empty facade onPageFinished",
+        "old": "    @JvmStatic\n    fun onPageFinished(webView: WebView, url: String?) {\n    }\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p3 restore MA onPageFinished keep visit",
+        "old": "            override fun onPageFinished(view: WebView, url: String) {\n                injectThemeHook()\n                UpstreamCompat.onPageFinished(view, url)\n            }\n\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n",
+        "new": "            override fun onPageFinished(view: WebView, url: String) {\n                injectThemeHook()\n            }\n\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/RemoteControlActivity.kt",
+        "label": "p3 remove RC onPageFinished hook",
+        "old": "                com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p3 restore model group",
+        "old": "        sheet.group(\"模型\",\n            Ui.row(this, p, \"◇\", \"供应商与模型\",\n                if (provCount.isEmpty()) \"接入 OpenAI / Anthropic 兼容接口\"\n                else \"${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型\",\n                inCard = true) { sheet.dismiss(); providerSheets.showList() },\n            UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })\n",
+        "new": "        sheet.group(\"模型\",\n            Ui.row(this, p, \"◇\", \"供应商与模型\",\n                if (provCount.isEmpty()) \"接入 OpenAI / Anthropic 兼容接口\"\n                else \"${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型\",\n                inCard = true) { sheet.dismiss(); providerSheets.showList() })\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p3 restore onBackPressed",
+        "old": "    @Deprecated(\"Deprecated in Java\")\n    override fun onBackPressed() {\n        if (!::web.isInitialized) { moveTaskToBack(true); return }\n        UpstreamCompat.handleBackPressed(web) { settingsConsumed ->\n            if (settingsConsumed || isFinishing || isDestroyed) return@handleBackPressed\n            // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；\n            // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了\n            web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->\n                val desc = r?.trim('\"').orEmpty()\n                if (desc.isNotEmpty() && r != \"null\") {\n                    android.util.Log.i(\"kimbox\", \"back: closed web overlay $desc\")\n                    return@evaluateJavascript\n                }\n                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)\n            }\n        }\n    }\n",
+        "new": "    @Deprecated(\"Deprecated in Java\")\n    override fun onBackPressed() {\n        if (!::web.isInitialized) { moveTaskToBack(true); return }\n        // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；\n        // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了\n        web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->\n            val desc = r?.trim('\"').orEmpty()\n            if (desc.isNotEmpty() && r != \"null\") {\n                android.util.Log.i(\"kimbox\", \"back: closed web overlay $desc\")\n                return@evaluateJavascript\n            }\n            if (web.canGoBack()) web.goBack() else moveTaskToBack(true)\n        }\n    }\n"
+      }
+    ],
+    "remove_problem_3_then_1": [
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/DesktopSettingsCompat.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/desktop-settings-open.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/desktop-settings-guard.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/desktop-settings-back.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/desktop_settings_verify.cjs"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/DESKTOP-SETTINGS.md"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/SettingsBridgeIssue36Test.kt"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 openOfficialSettings",
+        "old": "    @JvmStatic\n    fun openOfficialSettings(activity: Activity, webView: WebView) {\n        DesktopSettingsCompat.openOfficialSettings(activity, webView)\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 settingsMenuRow",
+        "old": "    @JvmStatic\n    fun settingsMenuRow(activity: Activity, p: Ui.Palette, webView: WebView, beforeOpen: () -> Unit): View {\n        return Ui.row(\n            activity, p, \"⚙\", \"官方完整设置\",\n            \"通用、账户、模型供应商、SSH、插件、实验室等完整设置\",\n            inCard = true,\n        ) {\n            beforeOpen()\n            openOfficialSettings(activity, webView)\n        }\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 handleBackPressed",
+        "old": "    @JvmStatic\n    fun handleBackPressed(webView: WebView, onResult: (consumed: Boolean) -> Unit) {\n        DesktopSettingsCompat.handleBack(webView, onResult)\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p3 facade onPageFinished line",
+        "old": "        DesktopSettingsCompat.onPageFinished(webView, url)\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p3 restore model group",
+        "old": "        sheet.group(\"模型\",\n            Ui.row(this, p, \"◇\", \"供应商与模型\",\n                if (provCount.isEmpty()) \"接入 OpenAI / Anthropic 兼容接口\"\n                else \"${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型\",\n                inCard = true) { sheet.dismiss(); providerSheets.showList() },\n            UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })\n",
+        "new": "        sheet.group(\"模型\",\n            Ui.row(this, p, \"◇\", \"供应商与模型\",\n                if (provCount.isEmpty()) \"接入 OpenAI / Anthropic 兼容接口\"\n                else \"${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型\",\n                inCard = true) { sheet.dismiss(); providerSheets.showList() })\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p3 restore onBackPressed",
+        "old": "    @Deprecated(\"Deprecated in Java\")\n    override fun onBackPressed() {\n        if (!::web.isInitialized) { moveTaskToBack(true); return }\n        UpstreamCompat.handleBackPressed(web) { settingsConsumed ->\n            if (settingsConsumed || isFinishing || isDestroyed) return@handleBackPressed\n            // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；\n            // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了\n            web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->\n                val desc = r?.trim('\"').orEmpty()\n                if (desc.isNotEmpty() && r != \"null\") {\n                    android.util.Log.i(\"kimbox\", \"back: closed web overlay $desc\")\n                    return@evaluateJavascript\n                }\n                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)\n            }\n        }\n    }\n",
+        "new": "    @Deprecated(\"Deprecated in Java\")\n    override fun onBackPressed() {\n        if (!::web.isInitialized) { moveTaskToBack(true); return }\n        // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；\n        // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了\n        web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->\n            val desc = r?.trim('\"').orEmpty()\n            if (desc.isNotEmpty() && r != \"null\") {\n                android.util.Log.i(\"kimbox\", \"back: closed web overlay $desc\")\n                return@evaluateJavascript\n            }\n            if (web.canGoBack()) web.goBack() else moveTaskToBack(true)\n        }\n    }\n"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/KeyboardSwipeCompat.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/composer-arrow-guard.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/keyboard_swipe_verify.cjs"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/KEYBOARD-SWIPE.md"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p1 remove keyboard facade call",
+        "old": "        KeyboardSwipeCompat.onPageFinished(webView, url)\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p1 remove empty facade onPageFinished",
+        "old": "    @JvmStatic\n    fun onPageFinished(webView: WebView, url: String?) {\n    }\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p1 restore MA onPageFinished keep visit",
+        "old": "            override fun onPageFinished(view: WebView, url: String) {\n                injectThemeHook()\n                UpstreamCompat.onPageFinished(view, url)\n            }\n\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n",
+        "new": "            override fun onPageFinished(view: WebView, url: String) {\n                injectThemeHook()\n            }\n\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/RemoteControlActivity.kt",
+        "label": "p1 remove RC onPageFinished hook",
+        "old": "                com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)\n",
+        "new": ""
+      }
+    ],
+    "remove_problem_2_local_fake_only": [
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p2 local branch disabled",
+        "old": "            is DeviceNav.LocalFakeDevice -> {\n                DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, false, true)\n                true\n            }\n",
+        "new": "            is DeviceNav.LocalFakeDevice -> false\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p2 remove facade onVisitedHistoryChanged",
+        "old": "    @JvmStatic\n    fun onVisitedHistoryChanged(\n        activity: Activity,\n        webView: WebView,\n        url: String?,\n        dark: Boolean,\n    ) {\n        url ?: return\n        val nav = DeviceRoute.classify(url, KimiState.port) as? DeviceNav.LocalFakeDevice ?: return\n        val committed = DeviceRoute.classify(webView.url.orEmpty(), KimiState.port) as? DeviceNav.LocalFakeDevice ?: return\n        if (committed.deviceId != nav.deviceId) return\n        DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, true, true)\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p2 remove MA doUpdateVisitedHistory",
+        "old": "\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n",
+        "new": ""
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/DeviceSwitchIssue36Test.kt"
+      }
+    ],
+    "remove_problem_2_entirely": [
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/DeviceRoute.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/DeviceSwitchCompat.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/upstreamcompat/DeviceRouteTest.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/DeviceSwitchIssue36Test.kt"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p2 remove facade shouldOverrideUrlLoading",
+        "old": "    @JvmStatic\n    fun shouldOverrideUrlLoading(\n        activity: Activity,\n        webView: WebView,\n        url: String,\n        isMainFrame: Boolean,\n        dark: Boolean,\n    ): Boolean {\n        if (!isMainFrame) return false\n        return when (val nav = DeviceRoute.classify(url, KimiState.port)) {\n            is DeviceNav.LocalFakeDevice -> {\n                DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, false, true)\n                true\n            }\n            is DeviceNav.OfficialRcDevice -> {\n                DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, nav.originHost, dark, false, false, nav.safeQuery)\n                true\n            }\n            null -> false\n        }\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p2 remove facade onVisitedHistoryChanged",
+        "old": "    @JvmStatic\n    fun onVisitedHistoryChanged(\n        activity: Activity,\n        webView: WebView,\n        url: String?,\n        dark: Boolean,\n    ) {\n        url ?: return\n        val nav = DeviceRoute.classify(url, KimiState.port) as? DeviceNav.LocalFakeDevice ?: return\n        val committed = DeviceRoute.classify(webView.url.orEmpty(), KimiState.port) as? DeviceNav.LocalFakeDevice ?: return\n        if (committed.deviceId != nav.deviceId) return\n        DeviceSwitchCompat.openRemote(activity, webView, nav.deviceId, null, dark, true, true)\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p2 remove MA shouldOverrideUrlLoading hook",
+        "old": "                if (UpstreamCompat.shouldOverrideUrlLoading(this@MainActivity, view, u.toString(), request.isForMainFrame, palette.dark)) {\n                    return true\n                }\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p2 remove MA doUpdateVisitedHistory",
+        "old": "\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n",
+        "new": ""
+      }
+    ],
+    "remove_problem_5_only": [
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/WorkspaceTrustCompat.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/upstreamcompat/WorkspaceTrustCompatTest.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/WorkspaceTrustIssue36Test.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/WorkspaceTrustSettingsIssue36Test.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/WORKSPACE-TRUST.md"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/KimiService.kt",
+        "label": "p5 remove KimiService trust action constants",
+        "old": "        // 设置页手动恢复/撤销默认工作区信任（不重启引擎，复用当前进程 token）\n        const val ACTION_TRUST_WORKSPACE = \"com.kimbox.action.TRUST_WORKSPACE\"\n        const val ACTION_UNTRUST_WORKSPACE = \"com.kimbox.action.UNTRUST_WORKSPACE\"\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/KimiService.kt",
+        "label": "p5 remove KimiService when trust branch",
+        "old": "        when (intent?.action) {\n            ACTION_TRUST_WORKSPACE -> triggerDefaultWorkspaceTrust()\n            ACTION_UNTRUST_WORKSPACE -> revokeDefaultWorkspaceTrust()\n        }\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/KimiService.kt",
+        "label": "p5 remove KimiService trust helper functions",
+        "old": "    /** 手动恢复开关后，若当前引擎已就绪则在后台线程立即补做信任；否则留待下次引擎启动生效。 */\n    private fun triggerDefaultWorkspaceTrust() {\n        val port = KimiState.port ?: return\n        val token = currentToken ?: return\n        val p = process ?: return\n        if (!KimiState.running || !p.isAlive) return\n        Thread {\n            com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(\n                applicationContext, port, token\n            ) { !stopped && process === p && p.isAlive }\n        }.start()\n    }\n\n    /** 手动撤销默认工作区信任：core 先 fail-closed 落盘撤销标记，再请求引擎撤销；引擎未运行时仅关开关保底。 */\n    private fun revokeDefaultWorkspaceTrust() {\n        val port = KimiState.port\n        val token = currentToken\n        val p = process\n        if (port == null || token == null || p == null || !p.isAlive || !KimiState.running) {\n            com.kimbox.upstreamcompat.UpstreamCompat.setAutoTrustEnabled(applicationContext, false)\n            return\n        }\n        Thread {\n            com.kimbox.upstreamcompat.UpstreamCompat.untrustDefaultWorkspace(\n                applicationContext, port, token\n            ) { !stopped && process === p && p.isAlive }\n        }.start()\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/KimiService.kt",
+        "label": "p5 restore KimiService startKimiLoop inline engineUiReady",
+        "old": "            if (token != null) {\n                currentToken = token\n                com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(applicationContext, port, token) { !stopped && process === p && p.isAlive }\n            }\n            val engineUiReady = com.kimbox.upstreamcompat.WorkspaceTrustCore.shouldPublishEngineUi(token != null, stopped, process === p, p.isAlive)\n            if (engineUiReady) {\n",
+        "new": "            if (token != null) {\n                currentToken = token\n            }\n            val engineUiReady = token != null && !stopped && process === p && p.isAlive\n            if (engineUiReady) {\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p5 remove MainActivity settings autoTrust row",
+        "old": "            run {\n                val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)\n                val optOut = UpstreamCompat.isUserOptOut(this)\n                val effectiveOn = autoTrust && !optOut\n                val sub = when {\n                    optOut && autoTrust -> \"已检测到撤销信任，后续启动不再擅自改回 · 点此恢复\"\n                    !autoTrust -> \"已关闭 · 默认工作目录需在网页里手动信任\"\n                    else -> \"信任自带 workspace 目录（会加载其中 MCP 与权限规则）\"\n                }\n                Ui.row(this, p, \"✓\", \"自动信任默认工作区\", sub,\n                    inCard = true, trailing = null,\n                    trailingView = Ui.pill(this, p,\n                        if (effectiveOn) \"已开启\" else if (optOut && autoTrust) \"已暂停\" else \"已关闭\",\n                        if (effectiveOn) p.ok else p.sub, showDot = true)) {\n                    showWorkspaceTrustDialog()\n                }\n            },\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p5 remove MainActivity showWorkspaceTrustDialog",
+        "old": "\n    private fun showWorkspaceTrustDialog() {\n        val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)\n        val optOut = UpstreamCompat.isUserOptOut(this)\n        val stateText = when {\n            optOut && autoTrust -> \"当前状态：已因手动撤销信任而暂停（重启引擎也不会擅自改回）\"\n            !autoTrust -> \"当前状态：已关闭自动信任\"\n            else -> \"当前状态：已开启自动信任\"\n        }\n        val msg = \"仅自动登记并信任 App 自带的默认工作目录 Android/data/com.kimbox/files/workspace\" +\n            \"（跳过符号链接、只请求 127.0.0.1、不跟随重定向）。不会关闭全局 workspace.requireTrust，\" +\n            \"也不会设置 KIMI_CODE_TRUST_WORKSPACE，其他目录仍需在网页里手动信任。\\n\\n\" +\n            \"注意：目录一旦被信任，Kimi Code 会加载其中的项目级 .mcp.json、.kimi-code/mcp.json、\" +\n            \".kimi-code/local.toml 权限规则与项目说明。可先在「本机终端」用 ls -la 和 cat 检查这些文件。\\n\\n\" + stateText\n        val b = AlertDialog.Builder(this)\n            .setTitle(\"自动信任默认工作区\")\n            .setMessage(msg)\n            .setNegativeButton(\"取消\", null)\n        if (autoTrust && !optOut) {\n            b.setPositiveButton(\"关闭自动信任\") { _, _ ->\n                UpstreamCompat.setAutoTrustEnabled(this, false)\n                Toast.makeText(this, \"已关闭默认工作区自动信任\", Toast.LENGTH_SHORT).show()\n            }\n        } else {\n            b.setPositiveButton(\"开启并恢复信任\") { _, _ ->\n                UpstreamCompat.setAutoTrustEnabled(this, true)\n                try {\n                    startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_TRUST_WORKSPACE))\n                } catch (_: Exception) {}\n                Toast.makeText(this, \"已恢复自动信任；引擎运行中会立即补做信任\", Toast.LENGTH_SHORT).show()\n            }\n        }\n        b.setNeutralButton(\"撤销当前信任\") { _, _ ->\n            AlertDialog.Builder(this)\n                .setTitle(\"撤销当前工作区信任？\")\n                .setMessage(\"将立即撤销默认工作目录的持久化信任并记录撤销标记（之后不会再被自动信任改回，除非你手动开启并恢复）。\")\n                .setPositiveButton(\"撤销信任\") { _, _ ->\n                    try {\n                        startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_UNTRUST_WORKSPACE))\n                    } catch (_: Exception) {}\n                    Toast.makeText(this, \"已提交撤销信任请求\", Toast.LENGTH_SHORT).show()\n                }\n                .setNegativeButton(\"取消\", null)\n                .show()\n        }\n        b.show()\n    }\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "p5 remove MainActivity poller first-trust toast",
+        "old": "                if (UpstreamCompat.consumeFirstTrustNotice(this@MainActivity)) {\n                    Toast.makeText(this@MainActivity, \"已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 维护中关闭或撤销）\", Toast.LENGTH_LONG).show()\n                }\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p5 remove UpstreamCompat 8 WorkspaceTrust facade methods",
+        "old": "\n    @JvmStatic\n    fun ensureDefaultWorkspaceTrusted(\n        context: Context,\n        port: Int,\n        token: String,\n        isEngineAlive: () -> Boolean = { true },\n    ): Boolean {\n        return WorkspaceTrustCompat.ensureDefaultWorkspaceTrusted(context, port, token, isEngineAlive)\n    }\n\n    @JvmStatic\n    fun isAutoTrustEnabled(context: Context): Boolean = WorkspaceTrustCompat.isAutoTrustEnabled(context)\n\n    @JvmStatic\n    fun setAutoTrustEnabled(context: Context, enabled: Boolean) {\n        WorkspaceTrustCompat.setAutoTrustEnabled(context, enabled)\n    }\n\n    @JvmStatic\n    fun isUserOptOut(context: Context): Boolean = WorkspaceTrustCompat.isUserOptOut(context)\n\n    @JvmStatic\n    fun consumeFirstTrustNotice(context: Context): Boolean = WorkspaceTrustCompat.consumeFirstTrustNotice(context)\n\n    @JvmStatic\n    fun untrustDefaultWorkspace(\n        context: Context,\n        port: Int,\n        token: String,\n        isEngineAlive: () -> Boolean = { true },\n    ): Boolean {\n        return WorkspaceTrustCompat.untrustDefaultWorkspace(context, port, token, isEngineAlive)\n    }\n\n    @JvmStatic\n    fun getLastOutcome(context: Context): String = WorkspaceTrustCompat.getLastOutcome(context)\n\n    @JvmStatic\n    fun getLastDurationMs(context: Context): Long = WorkspaceTrustCompat.getLastDurationMs(context)\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "p5 remove unused Context import in UpstreamCompat",
+        "old": "import android.content.Context\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "README.md",
+        "label": "p5 remove root README defaultTrust section",
+        "old": "- **默认工作区自动信任与撤销（边界与开关明示）**：\n  - 自动范围严格限定为 App 自带的唯一默认目录 `Android/data/com.kimbox/files/workspace`（优先 `getExternalFilesDir`，回退 `filesDir`）：拒绝根路径 `/`、跳过符号链接、只向 `127.0.0.1` 引擎端口发请求、不跟随重定向，不修改全局 `workspace.requireTrust`、不设置 `KIMI_CODE_TRUST_WORKSPACE`，也不需要 root。其他自加目录仍需在网页里手动信任。\n  - 信任意味着什么：目录被信任后，KCC 会加载其中的项目级 `.mcp.json`、`.kimi-code/mcp.json`、`.kimi-code/local.toml` 权限规则与项目说明。该目录位于外部应用私有存储（旧存储策略或用户授予存储权限场景下可写面更大），不要在未检查的情况下把来路不明的项目文件放进 `workspace/`。可在「本机终端」用 `ls -la` / `cat` 查看上述配置文件。\n  - 开关、撤销与恢复：原生设置「维护 → 自动信任默认工作区」提供自动信任开关、「开启并恢复信任」（手动恢复按钮，引擎运行中无需重启即后台立即补做信任）以及「撤销当前信任」（先落盘撤销标记再调官方 `POST /api/v1/workspaces/{id}/untrust`；引擎未运行时保底关闭自动开关）。上游撤销信任直接删除信任记录文件、本身不写“曾撤销”墓碑，因此 App 在曾确认该路径已自动/手动信任（`everAutoTrusted` + `observedRoot`）的前提下，若后续启动通过 HTTP 200 明确读到 `trusted=false`（网络异常/超时绝不误判），会持久化 `userOptOut` 撤销标记，后续启动不再擅自改回（等价于尊重 `/untrust`/untrust 撤销语义）。若用户在官方 UI 手动重新信任，上游信任本身已立即生效；App 在恢复自动管理（点「开启并恢复信任」或开启开关）前保持暂停写入状态，不再自动改动。\n  - 首次轻提示与启动预算：首次自动信任写入并复核成功后只弹一次轻量 Toast 告知已信任及会加载的配置类型（设置项中仍可随时关闭）。自动登记/信任在服务后台线程、WebView 加载 URL 前执行（避免前端先缓存 `trusted=false` 或闪出信任弹窗），总预算上限约 8s（单次 connect ≤1.5s、read ≤3s，退避切片 ≤100ms 检查进程活性与开关/撤销状态）；超时/预算耗尽只记录 `outcome`/`elapsedMs`/`attempts` 并返回 `false`，不影响后续 `engineUiReady` 判定——只要 token 与进程仍健康就照常发布 UI，引擎子进程不会被杀也不被无限阻塞。\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "README.md",
+        "label": "p5 update root README tree block without p5 mention",
+        "old": "\nupstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目录（键盘滑光标护栏、\n                             #   本地假设备切换与官方 code-rc 链接进内置远控、手机叠层完整设置、\n                             #   可撤销的默认工作区自动信任）。官方修复后按 upstream-compat/README.md 拆除\n",
+        "new": "\nupstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目录（键盘滑光标护栏、\n                             #   本地假设备切换与官方 code-rc 链接进内置远控、手机叠层完整设置）。\n                             #   官方修复后按 upstream-compat/README.md 拆除\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "README.md",
+        "label": "p5 update root README tech bullet without p5 item",
+        "old": "\n- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置「模型」分组「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`；④ 引擎就绪后、WebView 加载前经官方 REST 登记 App 默认 `workspace/` 工作区并自动信任（只信任该目录，不改全局 `workspace.requireTrust`、不设 `KIMI_CODE_TRUST_WORKSPACE`；持久化尊重用户撤销 opt-out，支持设置页开关/恢复/撤销与首次一次性提示）。\n",
+        "new": "\n- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置「模型」分组「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`。\n"
+      }
+    ],
+    "remove_all_5_steps": [
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/package.json"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/package-lock.json"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/run-verify.cjs"
+      },
+      {
+        "op": "deleteDirectory",
+        "path": "upstream-compat"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/build.gradle.kts",
+        "label": "remove gradle upstreamCompat sourceSets block",
+        "old": "\n// 上游兼容补丁独立放在 upstream-compat/，官方修复后按该目录 README 整目录拆除。\nval upstreamCompat = rootProject.file(\"../upstream-compat\")\nandroid.sourceSets.getByName(\"main\").apply {\n    java.srcDir(upstreamCompat.resolve(\"android\"))\n    assets.srcDir(upstreamCompat.resolve(\"assets\"))\n}\nandroid.sourceSets.getByName(\"test\").java.srcDir(upstreamCompat.resolve(\"tests\"))\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "remove MA import",
+        "old": "import com.kimbox.upstreamcompat.UpstreamCompat\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "remove MA URL interception",
+        "old": "                if (UpstreamCompat.shouldOverrideUrlLoading(this@MainActivity, view, u.toString(), request.isForMainFrame, palette.dark)) {\n                    return true\n                }\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "restore MA onPageFinished and remove visited history",
+        "old": "            override fun onPageFinished(view: WebView, url: String) {\n                injectThemeHook()\n                UpstreamCompat.onPageFinished(view, url)\n            }\n\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n",
+        "new": "            override fun onPageFinished(view: WebView, url: String) {\n                injectThemeHook()\n            }\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "restore MA model group",
+        "old": "        sheet.group(\"模型\",\n            Ui.row(this, p, \"◇\", \"供应商与模型\",\n                if (provCount.isEmpty()) \"接入 OpenAI / Anthropic 兼容接口\"\n                else \"${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型\",\n                inCard = true) { sheet.dismiss(); providerSheets.showList() },\n            UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })\n",
+        "new": "        sheet.group(\"模型\",\n            Ui.row(this, p, \"◇\", \"供应商与模型\",\n                if (provCount.isEmpty()) \"接入 OpenAI / Anthropic 兼容接口\"\n                else \"${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型\",\n                inCard = true) { sheet.dismiss(); providerSheets.showList() })\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "restore MA onBackPressed",
+        "old": "    @Deprecated(\"Deprecated in Java\")\n    override fun onBackPressed() {\n        if (!::web.isInitialized) { moveTaskToBack(true); return }\n        UpstreamCompat.handleBackPressed(web) { settingsConsumed ->\n            if (settingsConsumed || isFinishing || isDestroyed) return@handleBackPressed\n            // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；\n            // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了\n            web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->\n                val desc = r?.trim('\"').orEmpty()\n                if (desc.isNotEmpty() && r != \"null\") {\n                    android.util.Log.i(\"kimbox\", \"back: closed web overlay $desc\")\n                    return@evaluateJavascript\n                }\n                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)\n            }\n        }\n    }\n",
+        "new": "    @Deprecated(\"Deprecated in Java\")\n    override fun onBackPressed() {\n        if (!::web.isInitialized) { moveTaskToBack(true); return }\n        // 网页里开着弹层（模型列表、设置面板等）时先替它按 Esc 关掉；\n        // 这些弹层不进 WebView 历史，以前一按返回整个 App 就退到后台了\n        web.evaluateJavascript(CLOSE_WEB_OVERLAY_JS) { r ->\n            val desc = r?.trim('\"').orEmpty()\n            if (desc.isNotEmpty() && r != \"null\") {\n                android.util.Log.i(\"kimbox\", \"back: closed web overlay $desc\")\n                return@evaluateJavascript\n            }\n            if (web.canGoBack()) web.goBack() else moveTaskToBack(true)\n        }\n    }\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "remove MA settings autoTrust row",
+        "old": "            run {\n                val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)\n                val optOut = UpstreamCompat.isUserOptOut(this)\n                val effectiveOn = autoTrust && !optOut\n                val sub = when {\n                    optOut && autoTrust -> \"已检测到撤销信任，后续启动不再擅自改回 · 点此恢复\"\n                    !autoTrust -> \"已关闭 · 默认工作目录需在网页里手动信任\"\n                    else -> \"信任自带 workspace 目录（会加载其中 MCP 与权限规则）\"\n                }\n                Ui.row(this, p, \"✓\", \"自动信任默认工作区\", sub,\n                    inCard = true, trailing = null,\n                    trailingView = Ui.pill(this, p,\n                        if (effectiveOn) \"已开启\" else if (optOut && autoTrust) \"已暂停\" else \"已关闭\",\n                        if (effectiveOn) p.ok else p.sub, showDot = true)) {\n                    showWorkspaceTrustDialog()\n                }\n            },\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "remove MA showWorkspaceTrustDialog",
+        "old": "\n    private fun showWorkspaceTrustDialog() {\n        val autoTrust = UpstreamCompat.isAutoTrustEnabled(this)\n        val optOut = UpstreamCompat.isUserOptOut(this)\n        val stateText = when {\n            optOut && autoTrust -> \"当前状态：已因手动撤销信任而暂停（重启引擎也不会擅自改回）\"\n            !autoTrust -> \"当前状态：已关闭自动信任\"\n            else -> \"当前状态：已开启自动信任\"\n        }\n        val msg = \"仅自动登记并信任 App 自带的默认工作目录 Android/data/com.kimbox/files/workspace\" +\n            \"（跳过符号链接、只请求 127.0.0.1、不跟随重定向）。不会关闭全局 workspace.requireTrust，\" +\n            \"也不会设置 KIMI_CODE_TRUST_WORKSPACE，其他目录仍需在网页里手动信任。\\n\\n\" +\n            \"注意：目录一旦被信任，Kimi Code 会加载其中的项目级 .mcp.json、.kimi-code/mcp.json、\" +\n            \".kimi-code/local.toml 权限规则与项目说明。可先在「本机终端」用 ls -la 和 cat 检查这些文件。\\n\\n\" + stateText\n        val b = AlertDialog.Builder(this)\n            .setTitle(\"自动信任默认工作区\")\n            .setMessage(msg)\n            .setNegativeButton(\"取消\", null)\n        if (autoTrust && !optOut) {\n            b.setPositiveButton(\"关闭自动信任\") { _, _ ->\n                UpstreamCompat.setAutoTrustEnabled(this, false)\n                Toast.makeText(this, \"已关闭默认工作区自动信任\", Toast.LENGTH_SHORT).show()\n            }\n        } else {\n            b.setPositiveButton(\"开启并恢复信任\") { _, _ ->\n                UpstreamCompat.setAutoTrustEnabled(this, true)\n                try {\n                    startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_TRUST_WORKSPACE))\n                } catch (_: Exception) {}\n                Toast.makeText(this, \"已恢复自动信任；引擎运行中会立即补做信任\", Toast.LENGTH_SHORT).show()\n            }\n        }\n        b.setNeutralButton(\"撤销当前信任\") { _, _ ->\n            AlertDialog.Builder(this)\n                .setTitle(\"撤销当前工作区信任？\")\n                .setMessage(\"将立即撤销默认工作目录的持久化信任并记录撤销标记（之后不会再被自动信任改回，除非你手动开启并恢复）。\")\n                .setPositiveButton(\"撤销信任\") { _, _ ->\n                    try {\n                        startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_UNTRUST_WORKSPACE))\n                    } catch (_: Exception) {}\n                    Toast.makeText(this, \"已提交撤销信任请求\", Toast.LENGTH_SHORT).show()\n                }\n                .setNegativeButton(\"取消\", null)\n                .show()\n        }\n        b.show()\n    }\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
+        "label": "remove MA poller first-trust toast",
+        "old": "                if (UpstreamCompat.consumeFirstTrustNotice(this@MainActivity)) {\n                    Toast.makeText(this@MainActivity, \"已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 维护中关闭或撤销）\", Toast.LENGTH_LONG).show()\n                }\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/RemoteControlActivity.kt",
+        "label": "remove RC onPageFinished hook",
+        "old": "                com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/KimiService.kt",
+        "label": "remove KimiService trust action constants",
+        "old": "        // 设置页手动恢复/撤销默认工作区信任（不重启引擎，复用当前进程 token）\n        const val ACTION_TRUST_WORKSPACE = \"com.kimbox.action.TRUST_WORKSPACE\"\n        const val ACTION_UNTRUST_WORKSPACE = \"com.kimbox.action.UNTRUST_WORKSPACE\"\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/KimiService.kt",
+        "label": "remove KimiService when trust branch",
+        "old": "        when (intent?.action) {\n            ACTION_TRUST_WORKSPACE -> triggerDefaultWorkspaceTrust()\n            ACTION_UNTRUST_WORKSPACE -> revokeDefaultWorkspaceTrust()\n        }\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/KimiService.kt",
+        "label": "remove KimiService trust helper functions",
+        "old": "    /** 手动恢复开关后，若当前引擎已就绪则在后台线程立即补做信任；否则留待下次引擎启动生效。 */\n    private fun triggerDefaultWorkspaceTrust() {\n        val port = KimiState.port ?: return\n        val token = currentToken ?: return\n        val p = process ?: return\n        if (!KimiState.running || !p.isAlive) return\n        Thread {\n            com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(\n                applicationContext, port, token\n            ) { !stopped && process === p && p.isAlive }\n        }.start()\n    }\n\n    /** 手动撤销默认工作区信任：core 先 fail-closed 落盘撤销标记，再请求引擎撤销；引擎未运行时仅关开关保底。 */\n    private fun revokeDefaultWorkspaceTrust() {\n        val port = KimiState.port\n        val token = currentToken\n        val p = process\n        if (port == null || token == null || p == null || !p.isAlive || !KimiState.running) {\n            com.kimbox.upstreamcompat.UpstreamCompat.setAutoTrustEnabled(applicationContext, false)\n            return\n        }\n        Thread {\n            com.kimbox.upstreamcompat.UpstreamCompat.untrustDefaultWorkspace(\n                applicationContext, port, token\n            ) { !stopped && process === p && p.isAlive }\n        }.start()\n    }\n\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "android/app/src/main/java/com/kimbox/KimiService.kt",
+        "label": "restore KimiService startKimiLoop inline engineUiReady",
+        "old": "            if (token != null) {\n                currentToken = token\n                com.kimbox.upstreamcompat.UpstreamCompat.ensureDefaultWorkspaceTrusted(applicationContext, port, token) { !stopped && process === p && p.isAlive }\n            }\n            val engineUiReady = com.kimbox.upstreamcompat.WorkspaceTrustCore.shouldPublishEngineUi(token != null, stopped, process === p, p.isAlive)\n            if (engineUiReady) {\n",
+        "new": "            if (token != null) {\n                currentToken = token\n            }\n            val engineUiReady = token != null && !stopped && process === p && p.isAlive\n            if (engineUiReady) {\n"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "README.md",
+        "label": "remove root README tree block",
+        "old": "\nupstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目录（键盘滑光标护栏、\n                             #   本地假设备切换与官方 code-rc 链接进内置远控、手机叠层完整设置、\n                             #   可撤销的默认工作区自动信任）。官方修复后按 upstream-compat/README.md 拆除\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "README.md",
+        "label": "remove root README tech bullet",
+        "old": "\n- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置「模型」分组「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`；④ 引擎就绪后、WebView 加载前经官方 REST 登记 App 默认 `workspace/` 工作区并自动信任（只信任该目录，不改全局 `workspace.requireTrust`、不设 `KIMI_CODE_TRUST_WORKSPACE`；持久化尊重用户撤销 opt-out，支持设置页开关/恢复/撤销与首次一次性提示）。\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "README.md",
+        "label": "remove root README defaultTrust section",
+        "old": "- **默认工作区自动信任与撤销（边界与开关明示）**：\n  - 自动范围严格限定为 App 自带的唯一默认目录 `Android/data/com.kimbox/files/workspace`（优先 `getExternalFilesDir`，回退 `filesDir`）：拒绝根路径 `/`、跳过符号链接、只向 `127.0.0.1` 引擎端口发请求、不跟随重定向，不修改全局 `workspace.requireTrust`、不设置 `KIMI_CODE_TRUST_WORKSPACE`，也不需要 root。其他自加目录仍需在网页里手动信任。\n  - 信任意味着什么：目录被信任后，KCC 会加载其中的项目级 `.mcp.json`、`.kimi-code/mcp.json`、`.kimi-code/local.toml` 权限规则与项目说明。该目录位于外部应用私有存储（旧存储策略或用户授予存储权限场景下可写面更大），不要在未检查的情况下把来路不明的项目文件放进 `workspace/`。可在「本机终端」用 `ls -la` / `cat` 查看上述配置文件。\n  - 开关、撤销与恢复：原生设置「维护 → 自动信任默认工作区」提供自动信任开关、「开启并恢复信任」（手动恢复按钮，引擎运行中无需重启即后台立即补做信任）以及「撤销当前信任」（先落盘撤销标记再调官方 `POST /api/v1/workspaces/{id}/untrust`；引擎未运行时保底关闭自动开关）。上游撤销信任直接删除信任记录文件、本身不写“曾撤销”墓碑，因此 App 在曾确认该路径已自动/手动信任（`everAutoTrusted` + `observedRoot`）的前提下，若后续启动通过 HTTP 200 明确读到 `trusted=false`（网络异常/超时绝不误判），会持久化 `userOptOut` 撤销标记，后续启动不再擅自改回（等价于尊重 `/untrust`/untrust 撤销语义）。若用户在官方 UI 手动重新信任，上游信任本身已立即生效；App 在恢复自动管理（点「开启并恢复信任」或开启开关）前保持暂停写入状态，不再自动改动。\n  - 首次轻提示与启动预算：首次自动信任写入并复核成功后只弹一次轻量 Toast 告知已信任及会加载的配置类型（设置项中仍可随时关闭）。自动登记/信任在服务后台线程、WebView 加载 URL 前执行（避免前端先缓存 `trusted=false` 或闪出信任弹窗），总预算上限约 8s（单次 connect ≤1.5s、read ≤3s，退避切片 ≤100ms 检查进程活性与开关/撤销状态）；超时/预算耗尽只记录 `outcome`/`elapsedMs`/`attempts` 并返回 `false`，不影响后续 `engineUiReady` 判定——只要 token 与进程仍健康就照常发布 UI，引擎子进程不会被杀也不被无限阻塞。\n",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "README.md",
+        "label": "remove root README removal-matrix cross ref",
+        "old": "（如 `upstream-compat` 拆除矩阵）",
+        "new": ""
+      },
+      {
+        "op": "replaceOnce",
+        "path": "README.md",
+        "label": "remove root README upstream-compat mention in whitelist note",
+        "old": "OAuth 护栏与 `upstream-compat/` 页面注入均只在 **KCC 2.11.0** 上验证通过",
+        "new": "OAuth 护栏与前端兼容逻辑均只在 **KCC 2.11.0** 上验证通过"
+      }
+    ]
+  },
+  "verificationEvidence": {
+    "baselineAnd8ProfilesAllPass": true,
+    "note": "基线与 8 个 profile 均在 /tmp 每场景全新副本（无旧 build 产物）+ --no-build-cache --rerun-tasks 下实测通过；日志 FROM-CACHE 计数均为 0。先前发现不加 --no-build-cache 时 Gradle 全局 build cache 会恢复已删测试的旧 class（已在 README 说明，必须带 --no-build-cache 回放）。"
+  }
+}

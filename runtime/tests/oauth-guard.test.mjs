@@ -4,7 +4,7 @@ import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fork } from 'node:child_process';
-import { createGuard, patchSource } from '../hooks/usr/libexec/kimbox-oauth-guard.mjs';
+import { createGuard, patchBundle, patchSource } from '../hooks/usr/libexec/kimbox-oauth-guard.mjs';
 
 test('drain waits for persistence, blocks new refreshes, and does not leak errors', async () => {
   const logs = [];
@@ -69,7 +69,7 @@ for (const bundle of (process.env.KIMBOX_TEST_BUNDLES || '').split(':').filter(B
   });
 }
 
-test('shared token grant helper observes refreshes only and rejects incomplete bundles', async () => {
+test('shared token grant helper observes refreshes only and decouples diagnostic drift', async () => {
   const source = `async function postTokenGrantWithRetry(config, params, options, classifyHttpError, exhaustedError) {
         const status = 200, data = {access_token:"synthetic"};
         if (status === 200 && typeof data["access_token"] === "string") return tokenFromResponse(data);
@@ -96,6 +96,41 @@ async function shutdown() {
   assert.deepEqual(events, []);
   assert.equal(await run({}, { grant_type: 'refresh_token' }), true);
   assert.deepEqual(events, [200]);
-  assert.equal(patchSource(source.replace('params, options, classifyHttpError', 'other, options, classifyHttpError')), undefined);
-  assert.equal(patchSource(source.replace('access_token"]', 'unknown"]')), undefined);
+  const noHelper = patchBundle(source.replace('params, options, classifyHttpError', 'other, options, classifyHttpError'));
+  assert(noHelper && noHelper.diagnostics === false && noHelper.source.includes('.drain();'));
+  const noDiag = patchBundle(source.replace('access_token"]', 'unknown"]'));
+  assert(noDiag, 'missing diagnostic anchor must still apply core drain/track patch');
+  assert.equal(noDiag.diagnostics, false);
+  assert(noDiag.source.includes('.track(() => this.doEnsureFresh(force))'));
+  assert(noDiag.source.includes('await globalThis[Symbol.for("kimbox.oauth.lifecycle.v1")].drain();'));
+  assert(!noDiag.source.includes('.response(status, data)'));
+});
+
+const CORE_FIXTURE = `async function refreshAccessToken(config, refreshToken, options) {
+        if (status === 200 && typeof data["access_token"] === "string") return tokenFromResponse(data);
+}
+class Manager { run(force) { const promise = this.doEnsureFresh(force).finally(() => {}); } }
+async function shutdown() {
+        stopping = true;
+\t\trunning?.logger.info({ reason }, "server shutting down");
+}`;
+
+test('core anchor mismatch returns undefined (unsupported_engine), never partial patch', () => {
+  assert.equal(patchBundle(CORE_FIXTURE)?.diagnostics, true);
+  assert.equal(patchBundle(CORE_FIXTURE.replace('const promise = this.doEnsureFresh(force)', 'const p = this.doEnsureFresh(force)')), undefined);
+  assert.equal(patchBundle(CORE_FIXTURE.replace('stopping = true;', 'shutting = true;')), undefined);
+  assert.equal(patchBundle(CORE_FIXTURE.replace('async function refreshAccessToken(config, refreshToken, options) {', 'function refreshAccessToken() {')), undefined);
+});
+
+test('diagnostic-only drift keeps core track/drain and skips response injection', () => {
+  const drifted = CORE_FIXTURE.replace('typeof data["access_token"] === "string"', 'typeof data["token"] === "string"');
+  const info = patchBundle(drifted);
+  assert(info);
+  assert.equal(info.diagnostics, false);
+  assert(info.source.includes('.track(() => this.doEnsureFresh(force))'));
+  assert(info.source.includes('.drain();'));
+  assert(!info.source.includes('.response('));
+  // Also non-shared layout where RESPONSE is missing entirely.
+  const noResponse = patchBundle(CORE_FIXTURE.replace('        if (status === 200 && typeof data["access_token"] === "string") return tokenFromResponse(data);\n', ''));
+  assert(noResponse && noResponse.diagnostics === false);
 });

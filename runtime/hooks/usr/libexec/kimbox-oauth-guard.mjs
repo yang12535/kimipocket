@@ -63,26 +63,36 @@ export function createGuard({ timeoutMs = 105_000, log = (line) => console.error
   };
 }
 
-export function patchSource(source) {
-  // Validate every anchor before changing any source. Unknown future bundles run
-  // unchanged with an explicit diagnostic, rather than getting a partial patch.
+export function patchBundle(source) {
+  // Core track/drain anchors are the only precondition for lifecycle protection.
+  // The RESPONSE / GRANT_HELPER anchors only power diagnostic HTTP status events:
+  // if they drift, keep drain protection active and report guard_enabled_no_diag.
   const once = (needle) => source.indexOf(needle) >= 0 && source.indexOf(needle) === source.lastIndexOf(needle);
   if (![REFRESH, SHUTDOWN, REFRESH_FUNCTION].every(once)) return undefined;
+
+  let patched = source;
+  let diagnostics = false;
   const refreshStart = source.indexOf(REFRESH_FUNCTION);
-  // 2.11 shares the response handler with workspace switches. Observe only
-  // refresh grants, and require the response to be inside the matching function.
   const shared = source.startsWith(REFRESH_FUNCTION + '\n\t' + SHARED_REFRESH, refreshStart);
-  if (shared && !once(GRANT_HELPER)) return undefined;
-  const start = shared ? source.indexOf(GRANT_HELPER) : refreshStart;
-  const end = source.indexOf('\n}', start);
-  const responseAt = source.indexOf(RESPONSE, start);
-  if (end < 0 || responseAt < 0 || responseAt >= end || responseAt - start > 5000) return undefined;
-  if (source.lastIndexOf(RESPONSE, end) !== responseAt) return undefined;
-  const condition = shared ? 'if (params.grant_type === "refresh_token") ' : '';
-  source = source.slice(0, responseAt) + `${condition}${GUARD}.response(status, data);\n\t\t` + source.slice(responseAt);
-  return source
+  if (!shared || once(GRANT_HELPER)) {
+    const start = shared ? source.indexOf(GRANT_HELPER) : refreshStart;
+    const end = source.indexOf('\n}', start);
+    const responseAt = source.indexOf(RESPONSE, start);
+    if (end >= 0 && responseAt >= start && responseAt < end && responseAt - start <= 5000 &&
+        source.lastIndexOf(RESPONSE, end) === responseAt) {
+      const condition = shared ? 'if (params.grant_type === "refresh_token") ' : '';
+      patched = patched.slice(0, responseAt) + `${condition}${GUARD}.response(status, data);\n\t\t` + patched.slice(responseAt);
+      diagnostics = true;
+    }
+  }
+  patched = patched
     .replace(REFRESH, `const promise = ${GUARD}.track(() => this.doEnsureFresh(force)).finally(() => {`)
     .replace(SHUTDOWN, `${SHUTDOWN}\n\t\tawait ${GUARD}.drain();`);
+  return { source: patched, diagnostics };
+}
+
+export function patchSource(source) {
+  return patchBundle(source)?.source;
 }
 
 if (process.env.KIMBOX_OAUTH_GUARD === '1') {
@@ -97,9 +107,10 @@ if (process.env.KIMBOX_OAUTH_GUARD === '1') {
         const result = nextLoad(url, context);
         if (url !== entryUrl || result.format !== 'module') return result;
         const source = typeof result.source === 'string' ? result.source : Buffer.from(result.source).toString('utf8');
-        const patched = patchSource(source);
-        guard.event(patched === undefined ? 'unsupported_engine' : 'guard_enabled');
-        return patched === undefined ? result : { ...result, source: patched };
+        const patched = patchBundle(source);
+        const eventName = patched === undefined ? 'unsupported_engine' : patched.diagnostics ? 'guard_enabled' : 'guard_enabled_no_diag';
+        guard.event(eventName);
+        return patched === undefined ? result : { ...result, source: patched.source };
       },
     });
   }

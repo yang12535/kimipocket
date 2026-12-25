@@ -8,4 +8,6 @@ object KimiState {
     @Volatile var port: Int? = null
     @Volatile var lastError: String? = null
     @Volatile var running: Boolean = false
+    /** 服务内引擎主线程是否存活（启动中/退避重试中也为 true；彻底放弃重启退出后为 false） */
+    @Volatile var engineThreadActive: Boolean = false
 }

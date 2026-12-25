@@ -20,12 +20,14 @@ internal class ChatAttachmentIndex(lines: List<ChatLine>, group: StagingGroup) {
                 continue
             }
             val matches = linkedSetOf<File>()
-            for (line in message.text.lineSequence()) {
-                val file = ChatTranscript.attachment(line, unique)
+            for ((line, file) in ChatTranscript.attachmentLines(message.text, unique)) {
                 if (file != null) {
                     matches.add(file)
                     slots.add(message to file)
-                } else if (ChatTranscript.isFileMarker(line) || ChatTranscript.isAppAttachment(line)) {
+                } else if (ChatTranscript.containsFileMarker(line) ||
+                    ChatTranscript.containsAppMarker(line) ||
+                    ChatTranscript.containsBareAttachmentMarker(line)
+                ) {
                     incomplete = true
                 }
             }

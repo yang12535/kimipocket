@@ -64,12 +64,28 @@
   2. `GET /api/v1/workspaces`：按规范化目录路径（`dirPath`，去末尾多余斜杠后作字符串比较；实际传入始终是 App 私有 `workspace/` 绝对路径）查找是否已有工作区（兼容老装机已存在的 implicit `wd_...` 项），有则**直接复用其 `id`**，不重复创建 `wm_`；
   3. 找不到才 `POST /api/v1/workspaces`（body 里上游固定字段名 `"root"` 填该目录绝对路径，带按规范化目录路径派生的 `idempotency_key = "kimipocket-default-workspace-v1-<sha256(normalizedDirPath)前16位hex>"`（共 48 字符，符合上游 `max(200)`）、`name = "默认工作目录"`；`additional_dirs` 不传，避免触发 `WORKSPACE_DUPLICATE_DIR` 40006）。**为什么按目录路径派生 key 而不是全局固定一个 key**：上游 `create` 按 key 命中后直接返回旧工作区且不校验传入目录路径；若外部存储可用时登记了外部 `workspace`，某次外部不可用回退 `filesDir/workspace`，全局固定 key 会永远命中旧外部项并因目录路径不一致而无法信任到回退目录。按目录路径派生后两个路径各有稳定幂等键，同路径幂等、不同路径互不顶包；
   4. `GET .../trust` 已为 `true` 则不再写；否则 `POST .../trust`（body `{}`），随后再 `GET .../trust` 复核确实为 `true`。
-  - **有界时间与异常兜底**：整体最多尝试 3 次（退避 400ms、800ms，拆成 ≤100ms 小片并逐片检查引擎存活与剩余预算）；全流程共享 **8 秒单调时钟预算**（`System.nanoTime()`，含响应体分块读取循环每块前与成功返回前的截止检查），单次 HTTP `connectTimeout = min(1500ms, 剩余预算)`、`readTimeout = min(3000ms, 剩余预算)`（最低 100ms），响应上限 2 MiB。注意该预算是**协作式检查预算**而非抢占阻塞 socket 的墙钟硬中断：若某次阻塞 `read` 恰在检查点后开始，最坏还会等完当次 `readTimeout`（已按剩余预算封顶为 ≤3000ms）才返回；公开入口（含 `getExternalFilesDir` 与路径解析）整体包在 `try/catch` 内，任何异常只记类名 `Log.w` 并返回 `false` 放行引擎启动（绝不抛进 `KimiService.run()` 的 30 秒 bootstrap 崩溃重试，也不把引擎启动无限拖住）。预算耗尽后按原生手动添加/信任降级。
+  - **有界时间与异常兜底**：整体最多尝试 3 次（退避 400ms、800ms，拆成 ≤100ms 小片并逐片检查引擎存活与剩余预算）；全流程共享 **8 秒单调时钟预算**（`System.nanoTime()`，含响应体分块读取循环每块前与成功返回前的截止检查），单次 HTTP `connectTimeout = min(1500ms, 剩余预算)`、`readTimeout = min(3000ms, 剩余预算)`（最低 100ms），响应上限 2 MiB。注意该预算是**协作式检查预算**而非抢占阻塞 socket 的墙钟硬中断：若某次阻塞 `read` 恰在检查点后开始，最坏还会等完当次 `readTimeout`（已按剩余预算封顶为 ≤3000ms）才返回；公开入口（含 `getExternalFilesDir` 与路径解析）整体包在 `try/catch` 内，任何异常只记类名 `Log.w` 并返回 `false` 放行引擎启动（绝不抛进 `KimiService.run()` 的 30 秒 bootstrap 崩溃重试，也不把引擎启动无限拖住）。每次运行（含被开关/撤销提前短路）都会记录结构化结果码 `outcome`、耗时 `elapsedMs`、实际尝试轮数 `attempts` 并 `Log.i` 输出（不含 token、URL、响应原文），同时写入 SharedPreferences 的 `lastOutcome`/`lastDurationMs`/`lastAttempts` 供设置页读取。**预算耗尽、HTTP 超时或信任未确认只让兼容层返回 `false`**，绝不调用 `Process.destroy()`、不杀引擎、不改 `shouldPublishEngineUi` 的判定条件，引擎照常进入 UI 就绪发布流程。
 - **安全边界（刻意保留上游安全设计）**：
   - **只信任 App 自带的 `workspace/` 这一个目录**；列表里其他用户自建或外部目录一律不动、绝不代为信任（有单测断言）。
   - **不修改 `workspace.requireTrust`、不设置 `KIMI_CODE_TRUST_WORKSPACE`**（后者或全局关信任会让任意目录的 `AGENTS.md`/MCP 配置免确认加载，风险面大得多）。
   - `HttpURLConnection` 固定连 `http://127.0.0.1:<port>`、`instanceFollowRedirects = false`（302 跳转不会把 `Authorization: Bearer` 带给其他地址）；token 只放在请求头、绝不放 URL，异常与日志均不输出 token 或响应原文；`workspace_id` 路径段在决策核心与 HTTP 出口双重过 `^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,199}$` 白名单（首字符必须为字母/数字/`_`/`-`，因此 `.`、`..` 与点开头的段一律拒绝）防路径注入；默认 `workspace` 目录本身是符号链接（`Files.isSymbolicLink`）时直接跳过自动信任。
-  - **触发频率与手动 `/untrust` 的关系**：本兼容层只在**每个引擎进程启动并就绪拿到 token 后执行一次**（`KimiService.startKimiLoop()` 每轮启动流程内一次），不是运行期定时轮询。因此本次引擎运行期间用户手动撤销默认工作区信任不会被后台循环立刻改回；但下次引擎启动（含崩溃自愈重启/用户重启服务）时会按“默认工作区开箱即用”的产品预期再次确认信任（其他目录一律不动）。官方修复并拆除补丁后，已写入的信任记录是合法上游数据，保留无害；如需撤销可用官方 `/untrust`。
+  - **触发频率与持久化撤销记忆（P2-3，绝不静默改回用户撤销）**：
+    - 先澄清上游事实（已对 KCC 2.11.0 `dist/main.mjs` 全文核查）：KCC 2.11.0 **没有字面 `/untrust` 斜杠命令**（0 命中），正式撤销信任入口是 `POST /api/v1/workspaces/{workspace_id}/untrust`（内部调 `trust.untrust()` → `deleteProjectTrust` **直接删除持久化信任记录文件**）或桌面端撤销信任操作，也可手动删除 `$KIMI_CODE_HOME/workspace-trust/wd_workspace_<hash>` 文件。**上游信任存储本身不写“曾信任后被撤销”的墓碑标记**，因此单看某一次上游 `trusted` 状态无法区分“从未信任”和“曾信任后被撤销”。
+    - 本兼容层在 App 自己的 `SharedPreferences`（文件名 `kimipocket_upstream_compat`，key 前缀 `workspace_trust.`，全部用同步 `.commit()` 落盘）维护策略状态，用状态转移可靠区分两种情形：
+      - `auto_enabled`（布尔，默认 `true`）：App 自动信任总开关。为 `false` 时直接返回 `false`，**0 次 HTTP 请求、不 POST trust**，也不强行改引擎当前信任状态；用户手动把它设回 `true`（`setAutoTrustEnabled(context, true)`）即显式恢复路径（内部统一走 `WorkspaceTrustCore.reEnableState`）：同时清掉 `user_opt_out` 并把撤销基线 `observed_root` 置空（否则手动恢复后服务端仍 `trusted=false` 会被旧基线立刻误判为“再次撤销”而永远无法恢复；`ever_auto_trusted` 保留为 `true`，不会重复弹“首次自动信任”提示）。
+      - `observed_root`（字符串，默认空）：**只有在某规范化默认目录路径被官方 `GET .../trust` 确认为 `trusted=true` 之后**（无论是本次兼容层自动写入并复核成功，还是首次观察到已被信任——后者同时覆盖用户先前手动信任与“服务端已落盘、App 尚未 commit 即崩溃”的极小窗口）才同步写入。首次写入自动信任成功时同时置 `ever_auto_trusted=true` 与 `pending_first_trust_notice=true`。
+      - `user_opt_out`（布尔，默认 `false`）：当 `observed_root` 已等于本次默认目录路径、而官方 `GET .../trust` 以 HTTP 200 明确返回 `trusted=false` 时，说明此前确认过的信任被外部/用户撤销——**先同步持久化 `user_opt_out=true`，然后返回 `false`，绝不调用 `POST .../trust`**。后续每次引擎启动（含崩溃自愈重启）遇到 `user_opt_out=true` 都在入口直接短路返回 `false`（0 次 HTTP），直到用户显式恢复。网络异常、HTTP 5xx、业务码错误、预算耗尽、引擎进程退出**一律不写 `user_opt_out`**（避免把临时故障误判成撤销）。若在 `list`/`getTrust` 与 `POST trust` 之间用户并发关闭了开关或执行了撤销，写入前重读 `store.load()` 会命中最新 `autoTrustEnabled=false` 或 `userOptOut=true` 并中止写入。
+      - 不臆测“撤销手势来源”的诚实边界：上游删记录不留因，因此“REST `/untrust`、桌面 UI 撤销、手动删除信任记录文件”三种外部撤销在 `GET .../trust=false` 上是同一观测结果，兼容层统一将其视为撤销并持久化 `user_opt_out`，不再自动改回。若用户撤销后又在两次启动之间自行改回 `trusted=true`，App 看到的是已信任状态，直接复用且无需改动。官方修复并拆除补丁后，已写入的上游信任记录是合法上游数据，保留无害；App 自身的 `kimipocket_upstream_compat` prefs 文件可随补丁删除（若整拆时希望一并清掉该 SharedPreferences，可在拆除说明中原生清理）。
+
+### P2-3 原生集成契约（供 `MainActivity` / `KimiService` 调用）
+
+以下 API 均在 `com.kimbox.upstreamcompat.WorkspaceTrustCompat`（全部 `@JvmStatic`），并在 `UpstreamCompat` 门面上有同名透传：
+
+- `ensureDefaultWorkspaceTrusted(context, port, token, isEngineAlive = { true }): Boolean`：原签名不变；返回 `trusted` 布尔。开关关闭或 `userOptOut` 时立即返回 `false`、0 次网络请求。`KimiService` 启动流程在 `token != null` 后、发布 `KimiState.url` 前的后台引擎线程调用，并用 `WorkspaceTrustCore.shouldPublishEngineUi(...)` 保证引擎退出/被替换/服务停止时不发布死引擎 URL。
+- `isAutoTrustEnabled(context): Boolean` / `setAutoTrustEnabled(context, enabled: Boolean)` / `isUserOptOut(context): Boolean`：开关与撤销标记读写。`setAutoTrustEnabled` 只做本地同步 `commit()`（无网络，主线程安全）：`true` 同时清 `userOptOut`；`false` 只关开关、不清 `userOptOut`。
+- `untrustDefaultWorkspace(context, port, token, isEngineAlive = { true }): Boolean`：手动撤销（含网络，须后台线程调用）。**先 fail-closed 同步落盘 `userOptOut=true`、`everAutoTrusted=true`、`observedRoot=默认目录`**，再查找默认工作区并调官方 `POST /api/v1/workspaces/{id}/untrust` 与 `GET` 复核（不盲建缺失工作区；引擎未运行时本地开关仍已保底关闭）。
+- `consumeFirstTrustNotice(context): Boolean`：线程安全地消费一次 `pending_first_trust_notice`（返回一次 `true` 并同步清 `false`），供 UI 轮询或 `onResume` 显示一次性轻提示。提示文案已明确披露：**信任后项目级 `.mcp.json`（项目根目录）、`.kimi-code/mcp.json`、`.kimi-code/local.toml` 中的权限规则以及项目说明（`AGENTS.md` 等）可能被加载**（对应上游 `resolveMcpJsonPaths` 与 `ProjectPermissionRulesService.loadFromDisk`：权限规则文件为 `<projectRoot>/.kimi-code/local.toml`；项目权限规则在未信任时 `loadFromDisk` 直接跳过）。
+- `getLastOutcome(context): String`（`never_run` / `trusted_existing` / `trusted_wrote` / `opted_out` / `disabled` / `engine_inactive` / `budget_exhausted` / `failed` / `revoked`）与 `getLastDurationMs(context): Long`：供设置页副标题/诊断读取。
 
 ## 已实测验证（KCC 2.11.0 真引擎 + 编译后的真实 Kotlin 代码 + 手机 UA Chromium）
 
@@ -77,7 +93,25 @@
 
 ### 纯 JVM 与 HTTP 层测试
 
-- 补丁自带 `WorkspaceTrustCompatTest`（14 项纯 JUnit4，不依赖 Robolectric/`org.json` 运行时）：首次登记+信任、复用已有 implicit `wd_` 工作区不重复建 `wm_`、已信任跳过写、重复启动幂等、**不触碰/不信任无关目录**、list 失败不盲建、写信任失败返回未确认供上层重试、路径规范化与非法相对路径拒绝、**文件系统根目录 `/`（含 `//`、`///`）硬拒绝且 0 次网关调用**、创建响应目录路径不一致时不信任错误 id、**按目录路径派生幂等键在外部↔内部目录路径切换时互不顶包**、**list 中 `.`/`..`/点开头/斜杠注入/空/超长 id 在任何 getTrust 前拒绝**、**create 响应 `.`/`..` 不触发 trust**、**`shouldPublishEngineUi` 真值表与真实 OS `Process` 存活/退出/进程归属替换组合**。
+- 补丁自带 `WorkspaceTrustCompatTest`（**29 项纯 JUnit4**，不依赖 Robolectric/`org.json`/`android.util.Log` 运行时，可在无 `-I integration.gradle` 下直接跑）：
+  - 原有 14 项登记/安全边界测试全部保留：首次登记+信任、复用已有 implicit `wd_` 工作区不重复建 `wm_`、已信任跳过写、重复启动幂等、**不触碰/不信任无关目录**、list 失败不盲建、写信任失败返回未确认供上层重试、路径规范化与非法相对路径拒绝、**文件系统根目录 `/`（含 `//`、`///`）硬拒绝且 0 次网关调用**、创建响应目录路径不一致时不信任错误 id、**按目录路径派生幂等键在外部↔内部目录路径切换时互不顶包**、**list 中 `.`/`..`/点开头/斜杠注入/空/超长 id 在任何 getTrust 前拒绝**、**create 响应 `.`/`..` 不触发 trust**、**`shouldPublishEngineUi` 真值表与真实 OS `Process` 存活/退出/进程归属替换组合**。
+  - P2-3 新增 15 项策略状态机与预算/超时降级测试（用注入式假单调时钟与假睡眠器，零真实等待）：
+    1. 首次自动信任写入 `observedRoot`/`everAutoTrusted`/`pendingFirstTrustNotice`，模拟消费后重启只读信任不重复提示、不重复 POST trust；
+    2. **外部撤销后持久化 `userOptOut=true`，后续 3 次重启 0 新增网关调用、绝不静默重信任**，同时 `shouldPublishEngineUi` 保持 true（不阻塞引擎 UI 就绪）；
+    3. **手动恢复完整闭环**（首次自动信任→外部撤销→`userOptOut=true`→共享 `reEnableState` 重置基线并清撤销→立即重新 POST trust 成功且不重复首次提示），直接覆盖“旧基线把恢复误判为再次撤销”的回归；
+    4. 偏好关闭时 0 次网关调用、不写 `userOptOut`；
+    5. 运行中途（list 完成后）用户关闭开关 → POST trust 前二次检查命中并中止写信任；
+    6. 运行中途并发撤销（`getTrust` 返回后落盘 `userOptOut`）→ POST trust 前命中并放弃写信任；
+    7. 写信任持续失败 → 有界 3 次尝试返回 `FAILED`，**不误标 `userOptOut`**，下次启动恢复后能正常自动信任；
+    8. 瞬时 HTTP 500 `POST trust` 两次后第 3 次成功 → 退避重试成功且不产生虚假撤销；
+    9. 首次观察到已被手动信任（收养基线）→ 不写 trust 不弹首次提示、记录 `observedRoot`，之后外部撤销同样能识别并持久化 opt-out；
+    10. 外部存储↔内部回退切换规范化根路径变化 → 不同 `observedRoot` 不误判撤销；
+    11. 策略模式下依然只信任默认 `workspace/`、绝不触碰无关目录；
+    12. **预算耗尽不杀也不阻塞真实 OS 引擎进程**：对 `ProcessBuilder("sleep","30")` 真实存活子进程做 `isEngineAlive` 谓词，慢失败网关在 800ms 假时钟预算内精确停在预算边界返回 `BUDGET_EXHAUSTED`，子进程仍 `isAlive==true`、不写 `userOptOut`；
+    13. 预算在退避中途耗尽 → 不再发起下一轮新尝试（第 2 次失败后退避撞预算即停，`attempts=2`、`durationMs=500`）；
+    14. 退避期间引擎死亡 → ≤100ms 分片内中止，返回 `ENGINE_INACTIVE` 且不再发新请求；
+    15. `isEngineAlive` 谓词抛异常（fail-closed）、`"/"`/`"//"`/空/相对路径非法输入、`budgetMs=0` → 全部在 `gatewayFactory` 实例化之前直接返回失败，0 次 HTTP。
+- 仓外 Robolectric 集成验证（随 lead 全量 `testDebugUnitTest` 运行）：`WorkspaceTrustIssue36Test`（13 项真实 loopback HTTP 契约：端到端请求序列与头断言、尾斜杠归一复用、500 与业务错误恰好 3 次有界重试、302 不带 Bearer 跳转、`../` id 拒绝、root 不符不信任、特殊字符 token 只进 header、非法输入 0 请求跳过、**引擎中途死亡后 1.2s 内 0 追加带 token 请求**、`.`/`..` id 零 `/trust` 请求、**慢响应服务器在整体预算内快速中止**、**谓词抛异常与符号链接目录 fail-closed 零 HTTP 请求**、**每 60ms 滴 1KB 慢速分块响应体在 700ms 总预算内切断且不重试新连接**）+ lead 新增 `WorkspaceTrustSettingsIssue36Test`（设置页开关/恢复弹窗、一次性首次提示 Toast 消费、离线撤销与 Service Action 集成）。
 - 仓库外 Robolectric HTTP 测试 `WorkspaceTrustIssue36Test`（13 项，不进补丁，走真实 `HttpURLConnection` 对本机 loopback 迷你 HTTP 服务）：原有 8 项（端到端请求序列与头断言、尾斜杠归一复用、500 与业务错误有界重试不盲建、302 不带 Bearer 跳转、`../` id 拒绝、root 不符不信任、特殊字符 token 只进 header、非法输入跳过）+ 新增 5 项（**引擎中途死亡后 1.2s 内 0 追加带 token 请求**、**`.`/`..` id 只发 GET list 零 `/trust` 请求**、**慢响应服务器在整体预算内快速中止**、**谓词抛异常与符号链接目录 fail-closed 零 HTTP 请求**、**每 60ms 滴 1KB 的慢速分块响应体在 700ms 总预算内被切断且不重试新连接**）。
 
 ### 真引擎闭环与重启持久化（隔离临时 HOME，独立 loopback 随机端口）

@@ -27,9 +27,20 @@ internal object ChatTranscript {
     private val sizeHint = Regex("""\s*[(（]\d+(?:\.\d+)?\s*[KMGT]?B[)）]$""", RegexOption.IGNORE_CASE)
     private val appMarker = Regex("""\[应用消息[:：]\s*[^\r\n]{1,300}[(（]请在附件中查看[)）]]""")
 
+    private val bareAttachmentMarker = Regex(
+        """\[\s*(?:图片|圖片|Image|Photo|视频|視頻|Video|语音|語音|Voice|音频|Audio|文件|File)\s*]""",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun isAppAttachment(text: String) = appMarker.matches(text.trim())
 
     fun isFileMarker(text: String) = fileMarker.matches(text.trim()) || isImageMarker(text)
+
+    fun containsFileMarker(text: String) = fileMarker.containsMatchIn(text)
+
+    fun containsAppMarker(text: String) = appMarker.containsMatchIn(text)
+
+    fun containsBareAttachmentMarker(text: String) = bareAttachmentMarker.containsMatchIn(text)
 
     fun <T> attachment(text: String, names: Map<String, T>): T? {
         val label = fileMarker.matchEntire(text.trim())?.groupValues?.get(1)?.trim() ?: return null
@@ -39,6 +50,12 @@ internal object ChatTranscript {
         if (name in names) return names[name]
         return names[name.replace(sizeHint, "")]
     }
+
+    fun <T> attachmentLines(text: String, names: Map<String, T>): List<Pair<String, T?>> =
+        text.lineSequence().map { it to attachment(it, names) }.toList()
+
+    fun <T> attachments(text: String, names: Map<String, T>): List<T> =
+        attachmentLines(text, names).mapNotNull { it.second }.distinct()
 
     private val imageMarker = Regex("""\[(?:图片|圖片|Image|Photo)]""", RegexOption.IGNORE_CASE)
 
@@ -50,7 +67,7 @@ internal object ChatTranscript {
             .filterValues { it.size == 1 }.mapValues { it.value.single() }
         val messages = lines.filterIsInstance<ChatLine.Message>()
         val linked = mutableMapOf<ChatLine.Message, T>()
-        for (line in messages) attachment(line.text, unique)?.let { linked[line] = it }
+        for (line in messages) attachments(line.text, unique).firstOrNull()?.let { linked[line] = it }
         if (linked.isEmpty() && images.size == 1) {
             messages.singleOrNull { isImageMarker(it.text) }?.let { linked[it] = images.keys.single() }
         }
@@ -94,7 +111,8 @@ internal object ChatTranscript {
             header = ""
         }
         var boundary = true
-        for (line in raw.lineSequence()) {
+        val rawLines = raw.lineSequence().toList()
+        for ((index, line) in rawLines.withIndex()) {
             val trimmed = line.trim()
             val date = day.matchEntire(trimmed)
             if (date != null) {
@@ -111,16 +129,31 @@ internal object ChatTranscript {
                 continue
             }
             // 昵称下面第一段本身可能是“明天 10:00”，不能误认成下一位发言人。
-            // 微信消息头与正文之间固定隔一个空行；正文未导出时，空正文与分隔空行叠在一起，
-            // 下一个发言人头前至少隔两个空行（实测空卡为 3 个），据此切开空消息，不吞下一头或附件。
-            val canStart = boundary && trimmed.length <= 120 &&
-                (sender == null || bodyStarted || blankRun >= 2)
-            val head = if (canStart) senderFirst.matchEntire(trimmed) else null
-            val reversed = if (head == null && canStart) {
+            // 正文已开始后，发言人头后仍应接空行（同名紧凑格式除外），避免把“会议 10:00\n地点”式多段正文切开。
+            // 头后尚无正文且只隔 1 个空行时，仅当候选头自身后接空行且后面仍有非空消息体才切开；
+            // EOF 处孤零零的“明天 10:00”仍按当前消息正文保留。纯文本本身无法消除的歧义段落不在此强猜。
+            val baseCanStart = boundary && trimmed.length <= 120 && (sender == null || blankRun >= 1)
+            val head = if (baseCanStart) senderFirst.matchEntire(trimmed) else null
+            val reversed = if (head == null && baseCanStart) {
                 timeFirst.matchEntire(trimmed)
             } else null
+            val candidateSender = head?.groupValues?.get(1) ?: reversed?.groupValues?.get(2)
+            val canStart = candidateSender != null && when {
+                sender == null -> true
+                bodyStarted -> {
+                    val nextIsBlank = index + 1 >= rawLines.size || rawLines[index + 1].trim().isEmpty()
+                    nextIsBlank || candidateSender == sender
+                }
+                blankRun >= 2 -> true
+                else -> {
+                    val nextIsBlank = index + 1 < rawLines.size && rawLines[index + 1].trim().isEmpty()
+                    var afterBlank = index + 1
+                    while (afterBlank < rawLines.size && rawLines[afterBlank].trim().isEmpty()) afterBlank++
+                    nextIsBlank && afterBlank < rawLines.size
+                }
+            }
             when {
-                head != null -> {
+                head != null && canStart -> {
                     flush(nextIsHeader = true)
                     sender = head.groupValues[1]
                     time = head.groupValues[2]
@@ -128,7 +161,7 @@ internal object ChatTranscript {
                     blankRun = 0
                     header = line
                 }
-                reversed != null -> {
+                reversed != null && canStart -> {
                     flush(nextIsHeader = true)
                     sender = reversed.groupValues[2]
                     time = reversed.groupValues[1]

@@ -49,6 +49,7 @@ class ShareReceiveActivity : Activity() {
     @Volatile private var completed = false
     private var importStarted = false
     private var palette: Ui.Palette = Ui.LIGHT
+    internal var importTimeouts: StagingTimeouts = StagingTimeouts()
 
     private var sheet: Ui.Sheet? = null
     private var statusText: TextView? = null
@@ -149,7 +150,10 @@ class ShareReceiveActivity : Activity() {
         }
         importStarted = true
         val share = intent
-        importExecutor.execute { importAll(share) }
+        importExecutor.execute {
+            StagingArea.maintain(applicationContext, force = true)
+            importAll(share)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -186,7 +190,7 @@ class ShareReceiveActivity : Activity() {
             postStatus("正在保存 ${index + 1}/${items.size}")
             val pendingBytes = pending.sumOf { it.file.length() }
             val existingBytes = try {
-                StagingArea.totalSize(StagingArea.list(app))
+                StagingArea.occupiedBytes(app, excludeBatchId = batchId)
             } catch (_: Exception) {
                 StagingFiles.MAX_TOTAL_BYTES
             }
@@ -198,6 +202,7 @@ class ShareReceiveActivity : Activity() {
                     onProgress = { copied, total -> postProgress(copied, total) },
                     totalRemainingBytes = remaining,
                     batchId = batchId,
+                    timeouts = importTimeouts,
                     onSourceOpened = { opened ->
                         source.set(opened)
                         if (shouldStop()) closeSource()
@@ -242,7 +247,7 @@ class ShareReceiveActivity : Activity() {
         val saved = mutableListOf<File>()
         val failures = failed.toMutableList()
         try {
-            val existing = StagingArea.totalSize(StagingArea.list(this))
+            val existing = StagingArea.occupiedBytes(this, excludeBatchId = batchId)
             if (existing + pending.sumOf { it.file.length() } > StagingFiles.MAX_TOTAL_BYTES) {
                 throw StagingTooLargeException(StagingFiles.MAX_TOTAL_BYTES)
             }
