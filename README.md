@@ -227,20 +227,35 @@ EOF
 - **分支 / Tag 命名规范（P2-7，避免分支与 tag 同名或版本后缀错位）**：
   - 长期发布分支：`release/x.y.z`（不带 `-spdev` 编号点版本后缀）或长期线 `release/x.y`；预发布阶段分支名固定不带具体发布号（例如不要新建 `release/0.5.5-spdev.4` 去装后续 `.5`），功能/修复分支统一 `feat/<topic>` / `fix/<topic>`。
   - 发布 tag 统一 `v<versionName>`（如 `v0.5.5-spdev.4`），**长期分支与发布 tag 绝不共用同一字符串后缀**（历史上同时存在分支 `release/0.5.5-spdev` 与 tag `v0.5.5-spdev`，靠 `refs/heads/` 与 `refs/tags/` 前缀才没歧义）。分支/tag 命名仅作约定写入仓库；远端重命名与分支保护需有 GitHub 写权限时另行执行。
-- **本地 commit 祖先与 stacked 关系核实（P2-7 只读证据，基于本地 git 引用，未改动 GitHub PR）**：从 `github/master`（`09e4cb07`）到当前 HEAD（`6c7c8b8f`）是一条**严格线性祖先链**（`git merge-base` 均为前驱，`behind=0`），不是并列分叉：
+- **发布一致性自检脚本**：发布 PR / Release 前执行 `python3 -B scripts/verify-release.py --tag v<versionName> --base-ref v<上一版本> --pr 35 --commit <构建commit> --apk <APK路径> --notes <ReleaseNotes路径> [--online]`（纯 Python 标准库；核对 `build.gradle.kts` 的 `versionName`/`versionCode` 与 tag、PR 标题无其它 spdev 版本串、`versionCode` 相对上一 tag 单调递增、`runtime/runtime.sha256` 与 APK assets 字节一致并调用 `runtime/verify-assets.sh`、Release Notes 首行标签/commit/APK SHA-256/「预发布直接构建自分支 commit…对应 PR…待合入」溯源说明、无误导性「已合并 PR」措辞；`--online` 额外核对远端 `isPrerelease=true`、`isDraft=false`、`targetCommitish` 与正文哈希及 `releases/latest` 仍为稳定版）。脚本自带纯标准库单测：`python3 -B scripts/test_verify_release.py`。
+- **本地 commit 祖先与 stacked 关系核实（P2-7，2026-12-25 已在线核实 GitHub PR）**：从 `github/master`（`09e4cb07`）到当前源码修复基线提交 `C1`（`1bf43e5e76e038e8144bea7076e14537ed1a7665`）是一条**严格线性祖先链**（每个后继的 `git merge-base` 均为前驱，`behind=0`），不是并列分叉。注意本工作副本的 `origin` 指向本地路径 remote，**GitHub 远端名为 `github`**：
 
-  | 本地引用 | Commit | 相对 `github/master` 领先提交数 | 相对上一行的增量提交 |
+  | 引用 | Commit | 相对 `github/master` 领先提交数 | 相对上一行的增量提交 |
   | --- | --- | --- | --- |
   | `github/master` | `09e4cb07` | 0 | — |
-  | `origin/release/0.5.5-spdev`（tag `v0.5.5-spdev`） | `e2798462` | 5 | +5 |
-  | `origin/fix/share-message-body` | `c52b0be6` | 9 | +4 |
-  | `origin/release/0.5.5-spdev.2`（tag `v0.5.5-spdev.2`） | `b843681a` | 10 | +1 |
-  | `origin/fix/wechat-attachment-index`（本地分支与 `origin/HEAD` 同指） | `0b34ce60` | 11 | +1 |
+  | tag `v0.5.5-spdev`（`e2798462`） | `e2798462` | 5 | +5 |
+  | `fix/share-message-body`（`c52b0be6`） | `c52b0be6` | 9 | +4 |
+  | tag `v0.5.5-spdev.2` / `release/0.5.5-spdev.2`（`b843681a`） | `b843681a` | 10 | +1 |
+  | `fix/wechat-attachment-index`（`0b34ce60`，PR #34 head / PR #35 base） | `0b34ce60` | 11 | +1 |
   | tag `v0.5.5-spdev.3`（`7661632e`） | `7661632e` | 13 | +2（`9a06e29`、`7661632`） |
   | tag `v0.5.5-spdev.4`（`736054b8`） | `736054b8` | 15 | +2（`aa2e906`、`736054b`） |
-  | 本地 `release/0.5.5-spdev.3` / `github/release/0.5.5-spdev.3`（HEAD） | `6c7c8b8f` | 16 | +1（`6c7c8b8` MIT 许可） |
+  | `github/release/0.5.5-spdev.3` 发版前远端位置（`6c7c8b8f`） | `6c7c8b8f` | 16 | +1（`6c7c8b8` MIT 许可） |
+  | issue #36 一轮修复 `2830de78` | `2830de78` | 17 | +1 |
+  | issue #36 复审返修 `56bf26f7` | `56bf26f7` | 18 | +1 |
+  | 当前源码修复基线 `C1`（`1bf43e5e`） | `1bf43e5e76e038e8144bea7076e14537ed1a7665` | 19 | +1（二轮复审修复与清单同步） |
 
-  可见两处结构性问题：① 分支 `release/0.5.5-spdev.3` 的 HEAD 已经**包含 tag `v0.5.5-spdev.4` 并多 1 个提交**（分支名仍停在 `.3`，且 stacked 在多条 `fix/*` 分支之上）；② `origin/HEAD` 指向功能分支 `fix/wechat-attachment-index` 而非默认 `master`。因当前无 GitHub API 写权限（且未认证 API 当前 403 限额），未在线核实 PR #33/#34/#35 的实时 base 与合并状态。晋升建议（不在本轮盲按 Merge 改 base）：先确认 `master` 默认指向与旧 stacked PR 的 open/merged 状态，再以最新 `master` 为 base 建一个干净的 `release/0.5.5` 汇总 PR，正文逐 commit 列出上表来源与替代的 stacked PR 链接；合并进 `master` 后打正式版 tag，再统一关闭被取代的旧 PR，避免叠层 PR 的 merge commit 顺序把 `master` 变成反向合并。
+  发布 tag `v0.5.5-spdev.5` 指向 `C1` 之上的版本号/发布自检提交 `C2`（其 `versionCode=16`、`versionName="0.5.5-spdev.5"`；tag 是发布标记，不是独立分支，推送后的远端分支 `github/release/0.5.5-spdev.3` 与 tag 指向同一提交 `C2`）。**该预发布直接构建自分支 commit `C2`，对应 PR #35 待合入**，绝不表述为“已合并 PR #35”。
+
+  2026-12-25 在线核实（`gh pr view` / `gh api`）的 stacked PR / Issue 拓扑：
+
+  | 编号 | 类型与状态 | base 分支 | head 分支（head SHA） | 包含关系与说明 |
+  | --- | --- | --- | --- | --- |
+  | PR #32 | PR，OPEN | `master` | `feat/share-staging-area`（`f25c3fc3`） | 4 个提交；分享中转站功能基础层。`github/master`（`09e4cb07`）尚未包含 PR #32，本发布分支链在 PR #32 之上继续叠加 |
+  | Issue #33 | Issue（非 PR），OPEN | — | — | 标题为「[待办] PR #32 分享中转站审查意见」，是追踪 PR #32 审查意见的 Issue（历史上曾被误写为 PR #33） |
+  | PR #34 | PR，OPEN | `release/0.5.5-spdev.2` | `fix/wechat-attachment-index`（`0b34ce60`） | 1 个提交；其 head `0b34ce6` 同时是 PR #35 的 base |
+  | PR #35 | PR，OPEN（非 Draft） | `fix/wechat-attachment-index` | `release/0.5.5-spdev.3`（发版前远端 `6c7c8b8f`，本轮推送后更新到 `C2`） | 相对 base `0b34ce6` 包含 `v0.5.5-spdev.3` 与 `v0.5.5-spdev.4` 及 issue #36 各轮修复；本版预发布资产直接由 `C2` 构建 |
+
+  可见两处结构性事实：① 分支 `release/0.5.5-spdev.3` 的 HEAD 已包含 tag `v0.5.5-spdev.4` 及后续提交（为不使 PR #35 被自动关闭，本轮**保留远端分支名不改名、不改 PR base**，仅在其上继续推进并用独立 tag `v0.5.5-spdev.5` 标记发布）；② 远端默认分支为 `master`（`default_branch="master"`），但本地 `origin/HEAD` 指向本地路径 remote 的 `fix/wechat-attachment-index`；远端 `master` 与 `release/0.5.5-spdev.3` 分支保护 API 均返回 **404 `Branch not protected`**，`rulesets` 为 **`[]`**（P2-5 分支保护未闭环，未在未确认策略前擅自改动）。晋升建议（不在本轮盲按 Merge 改 base）：先由仓库维护者确认 stacked 合并顺序与目标 base，再以最新 `master` 为 base 建干净的 `release/0.5.5` 汇总 PR，正文逐 commit 列出上表来源与被替代的 stacked PR 链接；合并进 `master` 后打正式版 tag，再统一关闭被取代的旧 PR，避免叠层 PR 的 merge commit 顺序把 `master` 变成反向合并。预发布阶段始终构建自明确的分支 commit，并在 Release Notes 注明「对应 PR 待合入」。
 
 ## 已知坑 / TODO
 
