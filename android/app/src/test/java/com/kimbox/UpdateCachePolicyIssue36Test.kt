@@ -38,6 +38,7 @@ class UpdateCachePolicyIssue36Test {
         try {
             val activity = controller.get()
             val currentVersion = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+                ?: error("package versionName must not be null")
             assertTrue("current package versionName must be SemVer, got $currentVersion", SemVersion.parse(currentVersion) != null)
             assertTrue(UpdatePolicy.isNewerVersion("0.5.5-spdev.99", currentVersion))
             val prefs = activity.getPreferences(android.content.Context.MODE_PRIVATE)

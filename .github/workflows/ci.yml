@@ -10,8 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  # push 与 pull_request 对同一分支用同一 group，避免同一代码并发跑两份触发 Maven Central 429
-  group: ci-${{ github.head_ref || github.ref_name }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
