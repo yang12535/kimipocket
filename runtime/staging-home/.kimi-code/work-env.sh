@@ -5,7 +5,7 @@
 #   2) 让重启后的引擎与后续所有 Bash 工具自动带上 $HOME/usr/bin：
 #      在 $HOME/.bash_profile 追加一行（不存在才追加，严禁覆盖原文件）：
 #        [ -f "$HOME/.kimi-code/work-env.sh" ] && . "$HOME/.kimi-code/work-env.sh"
-#      再到「设置 → 维护 → 重启引擎」。引擎启动时会执行 login shell（$SHELL -l -c）探测 PATH，
+#      再到「设置 → 高级设置 → 重启引擎」。引擎启动时会执行 login shell（$SHELL -l -c）探测 PATH，
 #      并把读到的路径合并到引擎 PATH 末尾（$PREFIX/bin 在前，系统 node/bash 不会被覆盖）。
 #      注意：Kimi Code 只合并 login shell 的 PATH，不合并 LD_LIBRARY_PATH；依赖私有 .so 的工具
 #      请在 $HOME/usr/bin/<命令> 写 wrapper 脚本（export LD_LIBRARY_PATH="$HOME/usr/lib:$PREFIX/lib" 后 exec 真身）。

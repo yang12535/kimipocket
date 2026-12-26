@@ -54,7 +54,7 @@
 
 需要跨会话、跨 runtime 升级长期保留的命令行工具、脚本、语言包或依赖库时，按本节约定安装；不要只图省事装进 `$PREFIX`（`$PREFIX` 默认 `/data/data/com.kimbox/files/usr`，普通 `apt install`/`pkg install` 默认装这里）。
 
-- **为什么直接 `apt install` 会丢**：运行时升级（`RUNTIME_VERSION` +1，例如从 `0.5.1` 升级）或变砖自愈重解压会整棵替换 `files/usr`。从 `0.5.5-spdev.6` 起，重解压前若检测到非预装 dpkg 包会自动做**差量备份包**（存 `filesDir/env-backups/*.tar.gz`），并在「设置」悬浮钮和「维护 → 环境迁移与备份」亮小红点提示；但它只备份包清单和 `etc`/`local` 配置，不是整棵二进制快照，不会自动后台重装，需用户确认后由你按提示迁移。提前把环境装进 `$HOME/usr` 则**永远不会被运行时升级清空**。
+- **为什么直接 `apt install` 会丢**：运行时升级（`RUNTIME_VERSION` +1，例如从 `0.5.1` 升级）或变砖自愈重解压会整棵替换 `files/usr`。从 `0.5.5-spdev.6` 起，重解压前若检测到非预装 dpkg 包会自动做**差量备份包**（存 `filesDir/env-backups/*.tar.gz`），并在「设置」悬浮钮、「高级设置」和「环境迁移与备份」亮小红点提示；但它只备份包清单和 `etc`/`local` 配置，不是整棵二进制快照，不会自动后台重装，需用户确认后由你按提示迁移。提前把环境装进 `$HOME/usr` 则**永远不会被运行时升级清空**。
 - **持久环境目录（App 私有存储，非 root）**：
   - 下文 `[work]` 指**工作环境根目录**，即 `$HOME`（绝对路径 `/data/data/com.kimbox/files/home`，不是外部存储的 `workspace`）。
   - 持久程序统一装到 **`[work]/usr/`**（即 `$HOME/usr/`）下，目录布局遵循标准前缀：可执行文件放 `bin/`，动态库放 `lib/`，配置放 `etc/`，其余保持解压包原相对结构；也可在 `$HOME/usr/<工具>/` 单独建子前缀并把它的 `bin` 登记进 `path.json`。
@@ -80,7 +80,7 @@
   - **重启引擎后所有 Bash 工具自动带上 `$HOME/usr/bin`**：
     1. 在 `$HOME/.bash_profile` 确保有这一行（不存在才追加，**严禁覆盖清空原文件**）：
        `[ -f "$HOME/.kimi-code/work-env.sh" ] && . "$HOME/.kimi-code/work-env.sh"`
-    2. 到「设置 → 维护 → 重启引擎」重启一次。引擎启动时的 login shell（`$SHELL -l -c`）探测会读 `.bash_profile` 并把新路径合并进引擎 `PATH` 末尾（`$PREFIX/bin` 在前，系统 `node`/`bash` 不会被顶掉），之后每次 Bash 工具 `bash -c` 继承 `process.env.PATH` 就自动能找到 `$HOME/usr/bin` 里的命令。
+    2. 到「设置 → 高级设置 → 重启引擎」重启一次。引擎启动时的 login shell（`$SHELL -l -c`）探测会读 `.bash_profile` 并把新路径合并进引擎 `PATH` 末尾（`$PREFIX/bin` 在前，系统 `node`/`bash` 不会被顶掉），之后每次 Bash 工具 `bash -c` 继承 `process.env.PATH` 就自动能找到 `$HOME/usr/bin` 里的命令。
     3. **关键限制：Kimi Code 只合并 login shell 的 `PATH`，不合并 `LD_LIBRARY_PATH`。** 重启后如果某个工具依赖 `$HOME/usr/lib` 里的私有 `.so`（例如 `jq` 依赖 `libjq.so`），直接敲命令会报 `library "libjq.so" not found`。解决办法是给这类工具在 `$HOME/usr/bin/<命令>` 放 wrapper 脚本（真身放 `$HOME/usr/libexec/<包>/<命令>` 或 `$HOME/usr/libexec/<包>/bin/<命令>`）：
        ```bash
        #!/data/data/com.kimbox/files/usr/bin/bash

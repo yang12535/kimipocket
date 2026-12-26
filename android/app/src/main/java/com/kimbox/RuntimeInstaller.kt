@@ -24,7 +24,7 @@ object RuntimeInstaller {
     // home/ 种子文件版本号：当种子内容变化时 +1，触发已装机型的覆盖更新（仅限用户未修改的文件）。
     // 覆盖决策唯一依据：磁盘文件哈希 ∈ KNOWN_SEED_HASHES（已知官方发布哈希集合）。
     // .seedhash 文件仅作诊断参考，不作为覆盖授权依据。
-    private const val SEED_VERSION = 9
+    private const val SEED_VERSION = 10
 
     /**
      * 已知官方种子哈希表：path → 该文件在所有历史发布版中的 SHA-256 集合。
@@ -56,10 +56,14 @@ object RuntimeInstaller {
             "e1334e6c85bd973e8c9e9f34ae88aaf34dadc760c724513a0169d3444fe5a770",
             // v0.5.5-spdev.6（SEED_VERSION=9，正式版：补充硬编码 libexec 辅助文件软链与真实冒烟测试）
             "3b181893eff4e4f8baba4cf2c27c66f0f8969dc37a8d74307cac71321aa6b7dc",
+            // v0.6.0（菜单路径更新）
+            "b618c59e4b7426da7ba80d191a72399931ea69c99540b7e65b2d0c1062937bd8",
         ),
         ".kimi-code/work-env.sh" to setOf(
             // v0.5.5-spdev.6（首发：配合 $HOME/path.json 的持久环境加载脚本）
             "e64a0a70d01a0b753ad17fa442d438afd7337ad4e204b9fee2609190efd77e93",
+            // v0.6.0（菜单路径更新）
+            "eb46fb9c78897af3ad467d356fc37b6fd62143c47e57810fd7f9ce356e263907",
         ),
         ".kimi-code/skills/memory-init/SKILL.md" to setOf(
             // v0.3.0（首发）
@@ -80,6 +84,8 @@ object RuntimeInstaller {
             "fb67fb8ebf99de0a9d2ac792370ed9a7d4bc3b268c7291352fbd369262db1561",
             // v0.4.0-dev 后续（curl 动态库故障自救）
             "9eb40f84f894c3df3af4568ecdbb12136ed768b5fd6f1796885a3402bca89062",
+            // v0.6.0（菜单路径更新）
+            "0cfbc8a901a32637518773f15f6da696c8ee94e8c8b537ce9858c69aee84ede0",
         ),
     )
 

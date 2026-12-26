@@ -258,7 +258,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
         RuntimeInstaller.ensureAgentsMd(ctx)
         assertEquals(String(newAgents), File(seedDir, "AGENTS.md").readText())
         assertArrayEquals(newWorkEnv, File(seedDir, "work-env.sh").readBytes())
-        assertEquals("9\n", File(seedDir, ".seed_version").readText())
+        assertEquals("10\n", File(seedDir, ".seed_version").readText())
 
         // 用户改过 AGENTS.md 后，即使未来 SEED_VERSION 再变也不覆盖；删掉 work-env.sh 仍应补种
         File(seedDir, "AGENTS.md").writeText("用户自定义提示词，别覆盖我")
@@ -267,7 +267,28 @@ class RuntimeUpgradeEnvBackupIssueTest {
         RuntimeInstaller.ensureAgentsMd(ctx)
         assertEquals("用户自定义提示词，别覆盖我", File(seedDir, "AGENTS.md").readText())
         assertArrayEquals(newWorkEnv, File(seedDir, "work-env.sh").readBytes())
-        assertEquals("9\n", File(seedDir, ".seed_version").readText())
+        assertEquals("10\n", File(seedDir, ".seed_version").readText())
+    }
+
+    @Test
+    fun officialV9MenuHintsUpgradeButLocalEditsSurvive() {
+        val seedDir = File(ctx.filesDir, "home/.kimi-code")
+        seedDir.mkdirs()
+        val current = File(System.getProperty("kimipocket.stagingHomeDir")!!, ".kimi-code")
+        val guide = "skills/kimipocket-update/SKILL.md"
+        val custom = "# 自定义环境脚本"
+        File(seedDir, "work-env.sh").writeText(custom)
+        File(seedDir, ".seed_version").writeText("9\n")
+        val oldGuide = File(current, guide).readText()
+            .replace("设置 → 高级设置 → 导出文件", "设置 → 导出文件")
+        assertEquals("9eb40f84f894c3df3af4568ecdbb12136ed768b5fd6f1796885a3402bca89062", sha256Hex(oldGuide.toByteArray()))
+        File(seedDir, guide).apply { parentFile!!.mkdirs(); writeText(oldGuide) }
+
+        RuntimeInstaller.ensureAgentsMd(ctx)
+
+        assertEquals(File(current, guide).readText(), File(seedDir, guide).readText())
+        assertEquals(custom, File(seedDir, "work-env.sh").readText())
+        assertEquals("10\n", File(seedDir, ".seed_version").readText())
     }
 
     @Test
@@ -291,7 +312,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
 
         val repoStaging = File(System.getProperty("kimipocket.stagingHomeDir")!!)
         assertArrayEquals(File(repoStaging, ".kimi-code/AGENTS.md").readBytes(), File(seedDir, "AGENTS.md").readBytes())
-        assertEquals("官方 v8 AGENTS.md 哈希在 KNOWN_SEED_HASHES 中，必须自动升级为新种子", 9, File(seedDir, ".seed_version").readText().trim().toInt())
+        assertEquals("官方 v8 AGENTS.md 哈希在 KNOWN_SEED_HASHES 中，必须自动升级为新种子", 10, File(seedDir, ".seed_version").readText().trim().toInt())
         assertEquals("用户改过的 work-env.sh 绝不覆盖", customWorkEnv, File(seedDir, "work-env.sh").readText())
         assertTrue(File(seedDir, "work-env.sh.seedhash").isFile)
     }
