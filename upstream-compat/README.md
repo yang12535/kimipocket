@@ -139,7 +139,7 @@ python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --apply rem
 python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --check-removed remove_problem_5_only
 ```
 
-8 个 `removalProfiles` 一览（测试数相对未拆基线 `N_base` 的期望差值，0.5.5-spdev.6 环境迁移与持久种子测试后 `N_base = 408`（43 类），其中应用测试 297 项（36 类），兼容层测试 111 项（7 类）。上一轮冻结矩阵见下文《验证与真机未测边界》第 3 节）：
+8 个 `removalProfiles` 一览（测试数相对未拆基线 `N_base` 的期望差值，0.6.0 菜单说明迁移测试后 `N_base = 409`（43 类），其中应用测试 298 项（36 类），兼容层测试 111 项（7 类）。上一轮冻结矩阵见下文《验证与真机未测边界》第 3 节）：
 
 | Profile 名 | 范围 | 操作数与删除测试类 / 测试数变化 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@ python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --check-rem
 | `remove_problem_2_local_fake_only` | 只停用本地假 `/devices/<id>` 切换（`LocalFakeDevice -> false`），保留官方 RC 链接进内置远控 | 4 个操作（1 `deleteFile` + 3 `replaceOnce`）；删 `DeviceSwitchIssue36Test.kt`（含本地假切换行为断言），保留 `DeviceRouteTest.kt` 7 项，`N_base - 10` |
 | `remove_problem_2_entirely` | 整组拆问题 2（本地假切换 + 官方 RC 链接内置路由） | 8 个操作（4 `deleteFile` + 4 `replaceOnce`）；删 `DeviceRouteTest.kt`（7）+ `DeviceSwitchIssue36Test.kt`（10），`N_base - 17` |
 | `remove_problem_5_only` | 只拆问题 5（默认工作区自动信任/撤销/开关/提示），问题 1/2/3 保留 | 19 个操作（6 `deleteFile` + 13 `replaceOnce`）；删 `WorkspaceTrustCompat.kt` + 4 个信任测试类（`WorkspaceTrustCompatTest` 52 + `WorkspaceTrustIssue36Test` 13 + `WorkspaceTrustSettingsIssue36Test` 22 + `OfflineRevocationNativeIssue36Test` 2 = 89）+ `WORKSPACE-TRUST.md`，移除门面 12 个信任方法与 KS/MA 全部信任挂点，并更新根 `README.md` 4 处，`N_base - 89` |
-| `remove_all_5_steps` | 整目录一次拆净（含上表全部内容 + 问题 2 + `.cjs` 依赖三件套记账） | 24 个操作（3 `deleteFile` + 1 `deleteDirectory` + 20 `replaceOnce`）；删除整个 `upstream-compat/`，清理 Gradle sourceSet、MA/RC/KS 全部挂点与根 `README.md` 6 处，`N_base - 111`（只剩 `app/src/test` 的 36 类 297 项自有测试） |
+| `remove_all_5_steps` | 整目录一次拆净（含上表全部内容 + 问题 2 + `.cjs` 依赖三件套记账） | 24 个操作（3 `deleteFile` + 1 `deleteDirectory` + 20 `replaceOnce`）；删除整个 `upstream-compat/`，清理 Gradle sourceSet、MA/RC/KS 全部挂点与根 `README.md` 6 处，`N_base - 111`（只剩 `app/src/test` 的 36 类 298 项自有测试） |
 
 注意：
 - 若 profile 已把 `upstream-compat/` 整目录删掉，请从未拆副本引用脚本并通过 `--manifest` 传入清单路径：
@@ -1213,14 +1213,14 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 
 ## 验证与真机未测边界
 
-本节第 1 小节记录当前基线（408 项）实测；下方 376 项矩阵表与 `baselineMeasured` 保留上一轮 376 项冻结时的历史实测数据（相对该 376 基线，当前源码 App 自有测试净增 28 项：`EngineWakeLockControllerTest` +6、`SelfHealRollbackIssue36Test` +2、`TaskNotificationClientTest` +3、0.5.5-spdev.6 环境备份/升级/UI 新增 3 个测试类 +17；兼容层测试净增 4 项：`WorkspaceTrustCompatTest` +3、`WorkspaceTrustSettingsIssue36Test` +1；合计净增 32 项，408 - 32 = 376）。当前拆除预期减少数见上文与 `manifest.json` 的 `expectedRemovedTests`（`5/5/5/5/10/17/89/111`，未随新增 App 自有测试改变）。
+本节第 1 小节记录当前基线（409 项）实测；下方 376 项矩阵表与 `baselineMeasured` 保留上一轮 376 项冻结时的历史实测数据（相对该 376 基线，当前源码 App 自有测试净增 29 项：`EngineWakeLockControllerTest` +6、`SelfHealRollbackIssue36Test` +2、`TaskNotificationClientTest` +3、0.5.5-spdev.6 环境备份/升级/UI 新增 3 个测试类 +17、0.6.0 菜单说明迁移测试 +1；兼容层测试净增 4 项：`WorkspaceTrustCompatTest` +3、`WorkspaceTrustSettingsIssue36Test` +1；合计净增 33 项，409 - 33 = 376）。当前拆除预期减少数见上文与 `manifest.json` 的 `expectedRemovedTests`（`5/5/5/5/10/17/89/111`，未随新增 App 自有测试改变）。
 
 以下按「默认无 `-I` 套件」「私有 opt-in 回放」「`/home` 干净隔离副本拆除矩阵」三层口径分开报告，不混算。本次数据均为 RW SOURCE FREEZE 最终冻结源码上的实测（lead 主树结果与 `upstream_compat` `/home` 隔离矩阵交叉核对一致）。
 
 ### 1. 默认无 `-I` 仓内测试与静态门禁（全部公开确定性，0 skipped）
 
-- 默认 `:app:testDebugUnitTest`（不带 `-I`、不带 `-P`、不带 `--tests`，当前 408 基线工作树实测）：**408 tests / 43 个测试类 XML / 0 failures / 0 errors / 0 skipped**。构成如下：
-  - `app/src/test`：**36 个测试类 / 297 tests**（纯 App 自有测试，含 `AppVersionTest` 11、`ChatArchiveIssue36Test` 2、`SettingsHierarchyIssue36Test` 5、`SelfHealRollbackIssue36Test` 23、`EngineWakeLockControllerTest` 25、`TaskNotificationClientTest` 19、`KimiServiceWakeLockLifecycleTest` 3、`UpdateCachePolicyIssue36Test` 4、`StagingIoRunnerRaceTest` 23 与独立顶层类 `StagingAreaSourceOpenedCallbackTest` 4 等；全部不引用 `UpstreamCompat` 或上游兼容被拆类，在**所有 8 个拆除 profile 中逐个测试类、逐个测试数保持不变并实跑通过**）。
+- 默认 `:app:testDebugUnitTest`（不带 `-I`、不带 `-P`、不带 `--tests`，当前 409 基线工作树实测）：**409 tests / 43 个测试类 XML / 0 failures / 0 errors / 0 skipped**。构成如下：
+  - `app/src/test`：**36 个测试类 / 298 tests**（纯 App 自有测试，含 `AppVersionTest` 11、`ChatArchiveIssue36Test` 2、`SettingsHierarchyIssue36Test` 5、`SelfHealRollbackIssue36Test` 23、`EngineWakeLockControllerTest` 25、`TaskNotificationClientTest` 19、`KimiServiceWakeLockLifecycleTest` 3、`UpdateCachePolicyIssue36Test` 4、`StagingIoRunnerRaceTest` 23 与独立顶层类 `StagingAreaSourceOpenedCallbackTest` 4 等；全部不引用 `UpstreamCompat` 或上游兼容被拆类，8 个拆除 profile 均应保留这些测试，本版只对拆除流程做了静态校验）。
   - `upstream-compat/tests`（经 test sourceSet 挂载）：**7 个测试类 / 111 tests**——纯 JVM 2 类 59 项（`DeviceRouteTest` 7 + `WorkspaceTrustCompatTest` 52），Robolectric 5 类 52 项（`DeviceSwitchIssue36Test` 10 + `SettingsBridgeIssue36Test` 5 + `WorkspaceTrustIssue36Test` 13 + `WorkspaceTrustSettingsIssue36Test` 22 + `OfflineRevocationNativeIssue36Test` 2）。
 - 引用 `UpstreamCompat` / 上游兼容类的测试全部放在 `upstream-compat/tests/com/kimbox/` 而非 `app/src/test`：正常 CI（无 `-I`）直接覆盖；拆除对应上游补丁时由 profile 一并 `deleteFile`（或整拆 `deleteDirectory`），不会在 `app/src/test` 留下对已删门面/类的编译引用，也不留下行为断言失败的测试。
 - `:app:lintDebug`：冻结工作树实测 **0 errors, 0 fatal, 16 warnings**；单拆问题 5 与整拆 profile 同步加跑 `lintDebug` 实测均为 **0 errors, 0 fatal, 16 warnings**。P2-6 资产完整性门禁只挂在 `preReleaseBuild` 上：`testDebugUnitTest` 与 `lintDebug` 完全不受门禁影响；若在无 `.pkg` 的 assetless 源码包上跑 `assembleRelease`，需显式传 `-PallowMissingRuntimeAssets=true`（只放行缺失包，**错误哈希仍拒绝打包**）。本轮冻结与矩阵**均未运行 `assembleRelease`**（留待 root 写 `RW BUILD GO` 后由 lead 用真实签名与真实资产执行）。
@@ -1244,7 +1244,7 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 
 | 场景 | Gradle 任务 | 实测测试数（类数与公式） | 失败/错误/跳过 | Lint | 清单与缓存核验 |
 | --- | --- | --- | --- | --- | --- |
-| `baseline`（上一轮 376 历史冻结基线，非当前 408） | `testDebugUnitTest lintDebug` | **376**（40 类，历史公式基准 `N_base`） | 0/0/0 | 0 errors, 0 fatal, 16 warnings | 源码 `--check` PASS；FROM-CACHE 0 |
+| `baseline`（上一轮 376 历史冻结基线，非当前 409） | `testDebugUnitTest lintDebug` | **376**（40 类，历史公式基准 `N_base`） | 0/0/0 | 0 errors, 0 fatal, 16 warnings | 源码 `--check` PASS；FROM-CACHE 0 |
 | `remove_problem_1_only` | `testDebugUnitTest` | **371**（39 类，`N_base - 5`） | 0/0/0 | 未跑 | apply 0 + 前后 `--check-removed` PASS；FROM-CACHE 0 |
 | `remove_problem_3_only` | `testDebugUnitTest` | **371**（39 类，`N_base - 5`） | 0/0/0 | 未跑 | 同上 |
 | `remove_problem_1_then_3` | `testDebugUnitTest` | **371**（39 类，`N_base - 5`） | 0/0/0 | 未跑 | 同上 |
