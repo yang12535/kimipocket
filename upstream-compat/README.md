@@ -11,7 +11,7 @@
 ```text
 upstream-compat/
 ├── README.md                         # 本文件：总览、拆除条件、精确手工拆除步骤与自动化拆除说明
-├── manifest.json                     # 机读清单：文件归属、原生/根 README 挂点锚点、8 个拆除 profile 的精确操作
+├── manifest.json                     # 机读清单：文件归属、原生/根 DEVELOPMENT.md 挂点锚点、8 个拆除 profile 的精确操作
 ├── WORKSPACE-TRUST.md                # 问题 5（默认工作区登记、自动信任与撤销恢复）根因、契约与安全边界
 ├── KEYBOARD-SWIPE.md                 # 问题 1（键盘滑光标）根因、边界与真机验收清单
 ├── DESKTOP-SETTINGS.md               # 问题 3（官方完整设置）桥接细节与验证记录
@@ -121,7 +121,7 @@ JS 护栏对编辑器内所有未被上游消费的水平方向键统一 `preven
 
 清单文件 `upstream-compat/manifest.json`（`schemaVersion: 1`）记录：
 - `components` / `selfManagedFiles`：目录内全部文件的归属与拆除条件（`--check` 会扫描目录内是否存在未登记孤儿文件）；
-- `nativeHooks`（15 处）与 `rootDocsHooks`（根 `README.md` 的 R1/R2/R3 三块）：精确锚点、所在行号、所属特性与 `count == 1` 校验；
+- `nativeHooks`（15 处）与 `rootDocsHooks`（根 `DEVELOPMENT.md` 的 R1/R2/R3 三块）：精确锚点、所在行号、所属特性与 `count == 1` 校验；
 - `sourceSets.exactBlock`：`android/app/build.gradle.kts` 的 sourceSet 挂载块；
 - `removalProfiles`：8 个可独立执行的拆除 profile 的精确有序操作（`deleteFile` / `deleteDirectory` / `replaceOnce`）。
 
@@ -149,13 +149,13 @@ python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --check-rem
 | `remove_problem_3_then_1` | 先 3 后 1 组合拆（已实测 apply 后与上一 profile 全目录源文件 SHA-256 逐字节一致） | 21 个操作（11 `deleteFile` + 10 `replaceOnce`）；同上，`N_base - 5` |
 | `remove_problem_2_local_fake_only` | 只停用本地假 `/devices/<id>` 切换（`LocalFakeDevice -> false`），保留官方 RC 链接进内置远控 | 4 个操作（1 `deleteFile` + 3 `replaceOnce`）；删 `DeviceSwitchIssue36Test.kt`（含本地假切换行为断言），保留 `DeviceRouteTest.kt` 7 项，`N_base - 10` |
 | `remove_problem_2_entirely` | 整组拆问题 2（本地假切换 + 官方 RC 链接内置路由） | 8 个操作（4 `deleteFile` + 4 `replaceOnce`）；删 `DeviceRouteTest.kt`（7）+ `DeviceSwitchIssue36Test.kt`（10），`N_base - 17` |
-| `remove_problem_5_only` | 只拆问题 5（默认工作区自动信任/撤销/开关/提示），问题 1/2/3 保留 | 19 个操作（6 `deleteFile` + 13 `replaceOnce`）；删 `WorkspaceTrustCompat.kt` + 4 个信任测试类（`WorkspaceTrustCompatTest` 52 + `WorkspaceTrustIssue36Test` 13 + `WorkspaceTrustSettingsIssue36Test` 22 + `OfflineRevocationNativeIssue36Test` 2 = 89）+ `WORKSPACE-TRUST.md`，移除门面 12 个信任方法与 KS/MA 全部信任挂点，并更新根 `README.md` 4 处，`N_base - 89` |
-| `remove_all_5_steps` | 整目录一次拆净（含上表全部内容 + 问题 2 + `.cjs` 依赖三件套记账） | 24 个操作（3 `deleteFile` + 1 `deleteDirectory` + 20 `replaceOnce`）；删除整个 `upstream-compat/`，清理 Gradle sourceSet、MA/RC/KS 全部挂点与根 `README.md` 6 处，`N_base - 111`（只剩 `app/src/test` 的 36 类 298 项自有测试） |
+| `remove_problem_5_only` | 只拆问题 5（默认工作区自动信任/撤销/开关/提示），问题 1/2/3 保留 | 19 个操作（6 `deleteFile` + 13 `replaceOnce`）；删 `WorkspaceTrustCompat.kt` + 4 个信任测试类（`WorkspaceTrustCompatTest` 52 + `WorkspaceTrustIssue36Test` 13 + `WorkspaceTrustSettingsIssue36Test` 22 + `OfflineRevocationNativeIssue36Test` 2 = 89）+ `WORKSPACE-TRUST.md`，移除门面 12 个信任方法与 KS/MA 全部信任挂点，并更新根 `DEVELOPMENT.md` 4 处，`N_base - 89` |
+| `remove_all_5_steps` | 整目录一次拆净（含上表全部内容 + 问题 2 + `.cjs` 依赖三件套记账） | 24 个操作（3 `deleteFile` + 1 `deleteDirectory` + 20 `replaceOnce`）；删除整个 `upstream-compat/`，清理 Gradle sourceSet、MA/RC/KS 全部挂点与根 `DEVELOPMENT.md` 6 处，`N_base - 111`（只剩 `app/src/test` 的 36 类 298 项自有测试） |
 
 注意：
 - 若 profile 已把 `upstream-compat/` 整目录删掉，请从未拆副本引用脚本并通过 `--manifest` 传入清单路径：
   `python3 -B <intact>/upstream-compat/tests/verify_manifest.py --root <target> --manifest <intact>/upstream-compat/manifest.json --check-removed remove_all_5_steps`
-- `check_removed` 会核对：profile 禁用 token 在原生挂点文件/根 `README.md`（p5/full 还含门面与 `build.gradle.kts`）零残留、所有 `deleteFile`/`deleteDirectory` 目标不存在、所有 `replaceOnce` 的 `new` 已就位且 `old` 不再残留（当 `old` 不属于 `new` 子串时）、`profileMeta.expectedRemovedTests` 已登记。`--apply` 与 `--check-removed` 均可用 `--manifest <path>` 指定外部清单。
+- `check_removed` 会核对：profile 禁用 token 在原生挂点文件/根 `DEVELOPMENT.md`（p5/full 还含门面与 `build.gradle.kts`）零残留、所有 `deleteFile`/`deleteDirectory` 目标不存在、所有 `replaceOnce` 的 `new` 已就位且 `old` 不再残留（当 `old` 不属于 `new` 子串时）、`profileMeta.expectedRemovedTests` 已登记。`--apply` 与 `--check-removed` 均可用 `--manifest <path>` 指定外部清单。
 - 手工单拆时若想组合拆 1 和 3，直接跑 `remove_problem_1_then_3` 或 `remove_problem_3_then_1` 即可保证 `UpstreamCompat.onPageFinished` 与两处 Activity 挂点收敛干净。
 
 ## 整目录一次拆净（官方全部修复后）
@@ -412,7 +412,7 @@ import com.kimbox.upstreamcompat.UpstreamCompat
                 com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)
 ```
 
-### 5. 还原 `KimiService.kt`（4 个替换）、清理根 `README.md`（6 个替换）并验证零残留
+### 5. 还原 `KimiService.kt`（4 个替换）、清理根 `DEVELOPMENT.md`（6 个替换）并验证零残留
 
 `KimiService.kt` 共 4 个替换操作：companion 信任 Action 常量与 `EXTRA_PENDING_ONLY_REVOKE` 块、`onStartCommand` 的 `when` 信任分支、`triggerDefaultWorkspaceTrust` 与 `revokeDefaultWorkspaceTrust`（含 0 参与 `pendingOnly` 重载）方法块、`startKimiLoop` 信任调用与 `engineUiReady` 判定。
 
@@ -501,9 +501,9 @@ import com.kimbox.upstreamcompat.UpstreamCompat
             if (engineUiReady) {
 ```
 
-根 `README.md` 共 6 处（R1 目录树块、R2 `## 技术` 下「上游兼容补丁隔离」整条 bullet、R3 默认工作区信任说明块、「原生设置信息层级」bullet 里的 `自动信任默认工作区、` 列表项，以及拆除矩阵交叉引用短语与白名单注记里的 `upstream-compat` 提及；其余自有功能文本一律保留）：
+根 `DEVELOPMENT.md` 共 6 处（R1 目录树块、R2 `## 技术` 下「上游兼容补丁隔离」整条 bullet、R3 默认工作区信任说明块、「原生设置信息层级」bullet 里的 `自动信任默认工作区、` 列表项，以及拆除矩阵交叉引用短语与白名单注记里的 `upstream-compat` 提及；其余自有功能文本一律保留）：
 
-**1. `README.md` — remove root README tree block**
+**1. `DEVELOPMENT.md` — remove root DEVELOPMENT.md tree block**
 删除以下精确文本（代码块内容即完整 `old` 字符串，含其首尾换行）：
 ```kotlin
 
@@ -512,14 +512,14 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
                              #   可撤销的默认工作区自动信任）。官方修复后按 upstream-compat/README.md 拆除
 ```
 
-**2. `README.md` — remove root README tech bullet**
+**2. `DEVELOPMENT.md` — remove root DEVELOPMENT.md tech bullet**
 删除以下精确文本（代码块内容即完整 `old` 字符串，含其首尾换行）：
 ```kotlin
 
 - **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置首页的官方设置入口「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`；④ 引擎就绪后、WebView 加载前经官方 REST 登记 App 默认 `workspace/` 工作区并自动信任（只信任该目录，不改全局 `workspace.requireTrust`、不设 `KIMI_CODE_TRUST_WORKSPACE`；持久化尊重用户撤销 opt-out，支持设置页开关/恢复/撤销与首次一次性提示）。
 ```
 
-**3. `README.md` — remove root README defaultTrust section**
+**3. `DEVELOPMENT.md` — remove root DEVELOPMENT.md defaultTrust section**
 删除以下精确文本（代码块内容即完整 `old` 字符串，含其首尾换行）：
 ```kotlin
 - **默认工作区自动信任与撤销（边界与开关明示）**：
@@ -529,13 +529,13 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
   - 首次轻提示与启动预算：首次自动信任写入并复核成功后只弹一次轻量 Toast 告知已信任及会加载的配置类型（设置项中仍可随时关闭）。自动登记/信任在服务后台线程、WebView 加载 URL 前执行（避免前端先缓存 `trusted=false` 或闪出信任弹窗），总预算上限约 8s（单次 connect ≤1.5s、read ≤3s，退避切片 ≤100ms 检查进程活性与开关/撤销状态）；超时/预算耗尽只记录 `outcome`/`elapsedMs`/`attempts` 并返回 `false`，不影响后续 `engineUiReady` 判定——只要 token 与进程仍健康就照常发布 UI，引擎子进程不会被杀也不被无限阻塞。
 ```
 
-**4. `README.md` — remove root README removal-matrix cross ref**
+**4. `DEVELOPMENT.md` — remove root DEVELOPMENT.md removal-matrix cross ref**
 删除以下精确文本（代码块内容即完整 `old` 字符串，含其首尾换行）：
 ```kotlin
 （如 `upstream-compat` 拆除矩阵）
 ```
 
-**5. `README.md` — remove root README upstream-compat mention in whitelist note**
+**5. `DEVELOPMENT.md` — remove root DEVELOPMENT.md upstream-compat mention in whitelist note**
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
 OAuth 护栏与 `upstream-compat/` 页面注入均只在 **KCC 2.11.0** 上验证通过
@@ -545,7 +545,7 @@ OAuth 护栏与 `upstream-compat/` 页面注入均只在 **KCC 2.11.0** 上验�
 OAuth 护栏与前端兼容逻辑均只在 **KCC 2.11.0** 上验证通过
 ```
 
-**6. `README.md` — remove settings hierarchy bullet mention of autoTrust row**
+**6. `DEVELOPMENT.md` — remove settings hierarchy bullet mention of autoTrust row**
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
 发送使用遥测、自动信任默认工作区、环境迁移与备份
@@ -564,10 +564,10 @@ python3 -B /path/to/intact-repo/upstream-compat/tests/verify_manifest.py \
 (cd android && flock /tmp/issue36-gradle.lock ./gradlew :app:testDebugUnitTest :app:lintDebug \
   --no-daemon --no-build-cache --offline --max-workers=2 --no-parallel)
 rg -n "UpstreamCompat|upstreamcompat|WorkspaceTrustCompat|WorkspaceTrustCore|revokePendingWorkspace|EXTRA_PENDING_ONLY_REVOKE" \
-  android/app/src android/app/build.gradle.kts README.md  # 期望无输出
+  android/app/src android/app/build.gradle.kts README.md DEVELOPMENT.md  # 期望无输出
 ```
 
-> **为什么整拆后不与当时冻结基线提交 `2830de7` 逐字节一致？** 当前源码在 `2830de7` 之上叠加了 App 自有且独立签字的 P0/P1 修复、wakelock 保护、staging/运行时更新修复与设置 UI 改进（以及后续 issue #36 复审返修），且 `startKimiLoop` 的 `engineUiReady` 恢复为内联 `token != null && !stopped && process === p && p.isAlive`（而非 `2830de7` 的旧表达式）。这些自有改动**必须保留**。因此验收标准是：原生文件、`build.gradle.kts` 与根 `README.md` 对上游兼容补丁符号零引用、`--check-removed` 通过、`testDebugUnitTest` 与 `lintDebug` 全绿，而不是与 `2830de7` 逐字节相等。
+> **为什么整拆后不与当时冻结基线提交 `2830de7` 逐字节一致？** 当前源码在 `2830de7` 之上叠加了 App 自有且独立签字的 P0/P1 修复、wakelock 保护、staging/运行时更新修复与设置 UI 改进（以及后续 issue #36 复审返修），且 `startKimiLoop` 的 `engineUiReady` 恢复为内联 `token != null && !stopped && process === p && p.isAlive`（而非 `2830de7` 的旧表达式）。这些自有改动**必须保留**。因此验收标准是：原生文件、`build.gradle.kts` 与根 `DEVELOPMENT.md` 对上游兼容补丁符号零引用、`--check-removed` 通过、`testDebugUnitTest` 与 `lintDebug` 全绿，而不是与 `2830de7` 逐字节相等。
 
 ## 只拆其中一项（不必整目录一起拆）
 
@@ -1150,7 +1150,7 @@ rg -n "UpstreamCompat|upstreamcompat|WorkspaceTrustCompat|WorkspaceTrustCore|rev
 import android.content.Context
 ```
 
-**10. `README.md` — p5 remove root README defaultTrust section**
+**10. `DEVELOPMENT.md` — p5 remove root DEVELOPMENT.md defaultTrust section**
 删除以下精确文本（代码块内容即完整 `old` 字符串，含其首尾换行）：
 ```kotlin
 - **默认工作区自动信任与撤销（边界与开关明示）**：
@@ -1160,7 +1160,7 @@ import android.content.Context
   - 首次轻提示与启动预算：首次自动信任写入并复核成功后只弹一次轻量 Toast 告知已信任及会加载的配置类型（设置项中仍可随时关闭）。自动登记/信任在服务后台线程、WebView 加载 URL 前执行（避免前端先缓存 `trusted=false` 或闪出信任弹窗），总预算上限约 8s（单次 connect ≤1.5s、read ≤3s，退避切片 ≤100ms 检查进程活性与开关/撤销状态）；超时/预算耗尽只记录 `outcome`/`elapsedMs`/`attempts` 并返回 `false`，不影响后续 `engineUiReady` 判定——只要 token 与进程仍健康就照常发布 UI，引擎子进程不会被杀也不被无限阻塞。
 ```
 
-**11. `README.md` — p5 update root README tree block without p5 mention**
+**11. `DEVELOPMENT.md` — p5 update root DEVELOPMENT.md tree block without p5 mention**
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
 
@@ -1176,7 +1176,7 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
                              #   官方修复后按 upstream-compat/README.md 拆除
 ```
 
-**12. `README.md` — p5 update root README tech bullet without p5 item**
+**12. `DEVELOPMENT.md` — p5 update root DEVELOPMENT.md tech bullet without p5 item**
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
 
@@ -1188,7 +1188,7 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 - **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置首页的官方设置入口「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`。
 ```
 
-**13. `README.md` — remove settings hierarchy bullet mention of autoTrust row**
+**13. `DEVELOPMENT.md` — remove settings hierarchy bullet mention of autoTrust row**
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
 发送使用遥测、自动信任默认工作区、环境迁移与备份
@@ -1199,7 +1199,7 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 ```
 
 说明：
-- 必须完整执行全部 **19 个操作**（6 个 `deleteFile` + 13 个 `replaceOnce`），不是只删 `startKimiLoop` 一处；删除 `WorkspaceTrustCompat.kt` 后漏删任何门面方法、`KimiService`/`MainActivity` 挂点或根 `README.md` 段落都会编译失败或留下原生残留。
+- 必须完整执行全部 **19 个操作**（6 个 `deleteFile` + 13 个 `replaceOnce`），不是只删 `startKimiLoop` 一处；删除 `WorkspaceTrustCompat.kt` 后漏删任何门面方法、`KimiService`/`MainActivity` 挂点或根 `DEVELOPMENT.md` 段落都会编译失败或留下原生残留。
 - 门面 `UpstreamCompat.kt` 中删除的是**全部 12 个 WorkspaceTrust 透传方法块**（含 `revokePendingWorkspace`）及随后不再使用的 `import android.content.Context`，保留问题 1/2/3 的门面方法不动。
 - 删除的 4 个测试类合计减少 `52 + 13 + 22 + 2 = 89` 项测试（`N_base - 89`）；问题 1/2/3 及其余 `app/src/test` 测试全部保留并实跑通过。
 - 代码不再自动登记/信任默认工作区，也不再响应设置页的信任/撤销 Action；上游已写入的 `$KIMI_CODE_HOME/workspace-trust/` 信任记录与 catalog 工作区记录属合法上游数据，保留不删。App 私有 SharedPreferences `kimipocket_upstream_compat.xml` 里的 `workspace_trust.*` 键留在设备私有数据目录不再被读取（卸载 App 或清除应用数据即消失）。

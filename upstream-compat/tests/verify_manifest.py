@@ -253,7 +253,8 @@ def check_removed(m, root, name):
     errors = []
     tokens = forbidden_tokens_for(name)
     scan_rel = [h['file'] for h in m['nativeHooks']]
-    scan_rel.append('README.md')
+    docs = {'README.md', *(h['file'] for h in m.get('rootDocsHooks', []))}
+    scan_rel.extend(docs)
     if name == 'remove_all_5_steps':
         scan_rel.append(m['sourceSets']['gradleFile'])
     fac_rel = m['sourceSets']['facadeFile']
@@ -269,7 +270,7 @@ def check_removed(m, root, name):
     if name in ('remove_problem_2_local_fake_only', 'remove_problem_2_entirely', 'remove_problem_5_only'):
         for rel in sorted(set(scan_rel)):
             p = root / rel
-            if not p.is_file() or rel == 'README.md':
+            if not p.is_file() or rel in docs:
                 continue
             txt = p.read_text(encoding='utf-8')
             for tok in COMMON_NATIVE_TOKENS if name == 'remove_all_5_steps' else []:
