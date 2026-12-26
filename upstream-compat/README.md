@@ -183,7 +183,7 @@ android.sourceSets.getByName("test").java.srcDir(upstreamCompat.resolve("tests")
 
 ### 3. 还原 `android/app/src/main/java/com/kimbox/MainActivity.kt`（8 个替换操作，覆盖全部 9 处挂点）
 
-覆盖：`UpstreamCompat` import、URL 拦截、`onPageFinished` + `doUpdateVisitedHistory`（合并为 1 个替换块，含两处挂点）、设置「模型」分组、onBackPressed、维护组「自动信任默认工作区」行、`showWorkspaceTrustDialog()` 整函数、poller 首次信任 Toast 块——共 9 处原生挂点、8 个 `replaceOnce`：
+覆盖：`UpstreamCompat` import、URL 拦截、`onPageFinished` + `doUpdateVisitedHistory`（合并为 1 个替换块，含两处挂点）、设置首页的官方设置入口、onBackPressed、高级设置「自动信任默认工作区」行、`showWorkspaceTrustDialog()` 整函数、poller 首次信任 Toast 块——共 9 处原生挂点、8 个 `replaceOnce`：
 
 **1. `android/app/src/main/java/com/kimbox/MainActivity.kt` — remove MA import**
 删除以下精确文本（代码块内容即完整 `old` 字符串，含其首尾换行）：
@@ -219,23 +219,16 @@ import com.kimbox.upstreamcompat.UpstreamCompat
             }
 ```
 
-**4. `android/app/src/main/java/com/kimbox/MainActivity.kt` — restore MA model group**
+**4. `android/app/src/main/java/com/kimbox/MainActivity.kt` — remove MA official settings group**
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
-        sheet.group("模型",
-            Ui.row(this, p, "◇", "供应商与模型",
-                if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
-                else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
-                inCard = true) { sheet.dismiss(); providerSheets.showList() },
+        // 供应商与模型统一从官方设置进入。保留原生 ProviderSheets，首页不再重复读配置。
+        sheet.group(null,
             UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })
+
 ```
 替换为：
 ```kotlin
-        sheet.group("模型",
-            Ui.row(this, p, "◇", "供应商与模型",
-                if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
-                else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
-                inCard = true) { sheet.dismiss(); providerSheets.showList() })
 ```
 
 **5. `android/app/src/main/java/com/kimbox/MainActivity.kt` — restore MA onBackPressed**
@@ -405,7 +398,7 @@ import com.kimbox.upstreamcompat.UpstreamCompat
 删除以下精确文本（代码块内容即完整 `old` 字符串，含其首尾换行）：
 ```kotlin
                 if (UpstreamCompat.consumeFirstTrustNotice(this@MainActivity)) {
-                    Toast.makeText(this@MainActivity, "已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 维护中关闭或撤销）", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 高级设置中关闭或撤销）", Toast.LENGTH_LONG).show()
                 }
 ```
 
@@ -523,7 +516,7 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 删除以下精确文本（代码块内容即完整 `old` 字符串，含其首尾换行）：
 ```kotlin
 
-- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置「模型」分组「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`；④ 引擎就绪后、WebView 加载前经官方 REST 登记 App 默认 `workspace/` 工作区并自动信任（只信任该目录，不改全局 `workspace.requireTrust`、不设 `KIMI_CODE_TRUST_WORKSPACE`；持久化尊重用户撤销 opt-out，支持设置页开关/恢复/撤销与首次一次性提示）。
+- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置首页的官方设置入口「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`；④ 引擎就绪后、WebView 加载前经官方 REST 登记 App 默认 `workspace/` 工作区并自动信任（只信任该目录，不改全局 `workspace.requireTrust`、不设 `KIMI_CODE_TRUST_WORKSPACE`；持久化尊重用户撤销 opt-out，支持设置页开关/恢复/撤销与首次一次性提示）。
 ```
 
 **3. `README.md` — remove root README defaultTrust section**
@@ -532,7 +525,7 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 - **默认工作区自动信任与撤销（边界与开关明示）**：
   - 自动范围严格限定为 App 自带的唯一默认目录 `Android/data/com.kimbox/files/workspace`（优先 `getExternalFilesDir`，回退 `filesDir`）：拒绝根路径 `/`、跳过符号链接、只向 `127.0.0.1` 引擎端口发请求、不跟随重定向，不修改全局 `workspace.requireTrust`、不设置 `KIMI_CODE_TRUST_WORKSPACE`，也不需要 root。其他自加目录仍需在网页里手动信任。
   - 信任意味着什么：目录被信任后，KCC 会加载其中的项目级 `.mcp.json`、`.kimi-code/mcp.json`、`.kimi-code/local.toml` 权限规则与项目说明。该目录位于外部应用私有存储（旧存储策略或用户授予存储权限场景下可写面更大），不要在未检查的情况下把来路不明的项目文件放进 `workspace/`。可在「本机终端」用 `ls -la` / `cat` 查看上述配置文件。
-  - 开关、撤销与恢复：原生设置「维护 → 自动信任默认工作区」提供自动信任开关、「开启并恢复信任」（手动恢复按钮，引擎运行中后台立即补做信任）以及「撤销当前信任」。开关 `setAutoTrustEnabled` 同步 `.commit()` 持久化并返回真实结果（保存失败只提示失败、不伪报成功也不发恢复 Intent）；「关闭自动信任」只停后续自动写入，不改引擎当前信任也不动撤销标记。撤销走独立的持久化意图 `userOptOut` + `pendingRevocation`：UI 确认撤销先在本线程同步离线落盘这两个标记（**不改 `autoTrustEnabled` 开关值**）并复核落盘成功后，才发带 `EXTRA_PENDING_ONLY_REVOKE=true` 的服务 Intent；`KimiService` 在任何后台线程启动前同步检查 pending 仍存在（若已被用户恢复则直接返回、0 线程 0 HTTP），后台 pending-only worker（`revokePendingWorkspace`）调官方 `POST /api/v1/workspaces/{id}/untrust` 并经 `GET` 复核 `trusted=false` 后才清 `pendingRevocation`（保留 `userOptOut=true`）。**引擎未运行/离线时同样保留持久化撤销意图、不关自动开关**，下次引擎就绪 `ensure` 最优先处理 pending 撤销（即使自动开关关闭）。公开 `revokeDefaultWorkspace`/`untrustDefaultWorkspace` 是 fresh direct 入口，每次显式调用先同步落盘新撤销意图，不受旧恢复影响；后台 `revokePendingWorkspace` 只处理仍存在的 pending（无 pending 时 0 HTTP、0 prefs 写入）。上游撤销信任直接删除信任记录文件、本身不写“曾撤销”墓碑，因此 App 在曾确认该路径已信任（`observedRoot` 基线）后，若后续启动通过 HTTP 200 明确读到 `trusted=false`（网络异常/超时绝不误判），同步持久化 `userOptOut=true`，后续启动 0 HTTP 短路、不再擅自改回（尊重 untrust 撤销语义）；若用户在官方 UI 手动重新信任，上游信任立即生效，App 在恢复自动管理（点「开启并恢复信任」或开启开关）前保持暂停写入状态，也不反向撤销。撤销在途若用户点恢复，复核落盘原子保留恢复状态（不回填 `observedRoot`）并取消本轮撤销。
+  - 开关、撤销与恢复：原生设置「高级设置 → 自动信任默认工作区」提供自动信任开关、「开启并恢复信任」（手动恢复按钮，引擎运行中后台立即补做信任）以及「撤销当前信任」。开关 `setAutoTrustEnabled` 同步 `.commit()` 持久化并返回真实结果（保存失败只提示失败、不伪报成功也不发恢复 Intent）；「关闭自动信任」只停后续自动写入，不改引擎当前信任也不动撤销标记。撤销走独立的持久化意图 `userOptOut` + `pendingRevocation`：UI 确认撤销先在本线程同步离线落盘这两个标记（**不改 `autoTrustEnabled` 开关值**）并复核落盘成功后，才发带 `EXTRA_PENDING_ONLY_REVOKE=true` 的服务 Intent；`KimiService` 在任何后台线程启动前同步检查 pending 仍存在（若已被用户恢复则直接返回、0 线程 0 HTTP），后台 pending-only worker（`revokePendingWorkspace`）调官方 `POST /api/v1/workspaces/{id}/untrust` 并经 `GET` 复核 `trusted=false` 后才清 `pendingRevocation`（保留 `userOptOut=true`）。**引擎未运行/离线时同样保留持久化撤销意图、不关自动开关**，下次引擎就绪 `ensure` 最优先处理 pending 撤销（即使自动开关关闭）。公开 `revokeDefaultWorkspace`/`untrustDefaultWorkspace` 是 fresh direct 入口，每次显式调用先同步落盘新撤销意图，不受旧恢复影响；后台 `revokePendingWorkspace` 只处理仍存在的 pending（无 pending 时 0 HTTP、0 prefs 写入）。上游撤销信任直接删除信任记录文件、本身不写“曾撤销”墓碑，因此 App 在曾确认该路径已信任（`observedRoot` 基线）后，若后续启动通过 HTTP 200 明确读到 `trusted=false`（网络异常/超时绝不误判），同步持久化 `userOptOut=true`，后续启动 0 HTTP 短路、不再擅自改回（尊重 untrust 撤销语义）；若用户在官方 UI 手动重新信任，上游信任立即生效，App 在恢复自动管理（点「开启并恢复信任」或开启开关）前保持暂停写入状态，也不反向撤销。撤销在途若用户点恢复，复核落盘原子保留恢复状态（不回填 `observedRoot`）并取消本轮撤销。
   - 首次轻提示与启动预算：首次自动信任写入并复核成功后只弹一次轻量 Toast 告知已信任及会加载的配置类型（设置项中仍可随时关闭）。自动登记/信任在服务后台线程、WebView 加载 URL 前执行（避免前端先缓存 `trusted=false` 或闪出信任弹窗），总预算上限约 8s（单次 connect ≤1.5s、read ≤3s，退避切片 ≤100ms 检查进程活性与开关/撤销状态）；超时/预算耗尽只记录 `outcome`/`elapsedMs`/`attempts` 并返回 `false`，不影响后续 `engineUiReady` 判定——只要 token 与进程仍健康就照常发布 UI，引擎子进程不会被杀也不被无限阻塞。
 ```
 
@@ -555,11 +548,11 @@ OAuth 护栏与前端兼容逻辑均只在 **KCC 2.11.0** 上验证通过
 **6. `README.md` — remove settings hierarchy bullet mention of autoTrust row**
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
-发送使用遥测、自动信任默认工作区、检查更新
+发送使用遥测、自动信任默认工作区、环境迁移与备份
 ```
 替换为：
 ```kotlin
-发送使用遥测、检查更新
+发送使用遥测、环境迁移与备份
 ```
 
 然后运行验证（注意：`remove_all_5_steps` 会删掉目标副本内的 `verify_manifest.py` 与 `manifest.json`，若要用脚本核验须从**另一个未拆的仓库副本**里拿脚本和 `manifest.json` 并用 `--manifest` 指定外部清单路径）：
@@ -634,7 +627,7 @@ rg -n "UpstreamCompat|upstreamcompat|WorkspaceTrustCompat|WorkspaceTrustCore|rev
     fun settingsMenuRow(activity: Activity, p: Ui.Palette, webView: WebView, beforeOpen: () -> Unit): View {
         return Ui.row(
             activity, p, "⚙", "官方完整设置",
-            "通用、账户、模型供应商、SSH、插件、实验室等完整设置",
+            "账户、供应商与模型、SSH、插件等",
             inCard = true,
         ) {
             beforeOpen()
@@ -660,23 +653,16 @@ rg -n "UpstreamCompat|upstreamcompat|WorkspaceTrustCompat|WorkspaceTrustCore|rev
         DesktopSettingsCompat.onPageFinished(webView, url)
 ```
 
-**5. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p3 restore model group**
+**5. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p3 remove official settings group**
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
-        sheet.group("模型",
-            Ui.row(this, p, "◇", "供应商与模型",
-                if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
-                else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
-                inCard = true) { sheet.dismiss(); providerSheets.showList() },
+        // 供应商与模型统一从官方设置进入。保留原生 ProviderSheets，首页不再重复读配置。
+        sheet.group(null,
             UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })
+
 ```
 替换为：
 ```kotlin
-        sheet.group("模型",
-            Ui.row(this, p, "◇", "供应商与模型",
-                if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
-                else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
-                inCard = true) { sheet.dismiss(); providerSheets.showList() })
 ```
 
 **6. `android/app/src/main/java/com/kimbox/MainActivity.kt` — p3 restore onBackPressed**
@@ -1082,7 +1068,7 @@ rg -n "UpstreamCompat|upstreamcompat|WorkspaceTrustCompat|WorkspaceTrustCore|rev
 删除以下精确文本（代码块内容即完整 `old` 字符串，含其首尾换行）：
 ```kotlin
                 if (UpstreamCompat.consumeFirstTrustNotice(this@MainActivity)) {
-                    Toast.makeText(this@MainActivity, "已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 维护中关闭或撤销）", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 高级设置中关闭或撤销）", Toast.LENGTH_LONG).show()
                 }
 ```
 
@@ -1170,7 +1156,7 @@ import android.content.Context
 - **默认工作区自动信任与撤销（边界与开关明示）**：
   - 自动范围严格限定为 App 自带的唯一默认目录 `Android/data/com.kimbox/files/workspace`（优先 `getExternalFilesDir`，回退 `filesDir`）：拒绝根路径 `/`、跳过符号链接、只向 `127.0.0.1` 引擎端口发请求、不跟随重定向，不修改全局 `workspace.requireTrust`、不设置 `KIMI_CODE_TRUST_WORKSPACE`，也不需要 root。其他自加目录仍需在网页里手动信任。
   - 信任意味着什么：目录被信任后，KCC 会加载其中的项目级 `.mcp.json`、`.kimi-code/mcp.json`、`.kimi-code/local.toml` 权限规则与项目说明。该目录位于外部应用私有存储（旧存储策略或用户授予存储权限场景下可写面更大），不要在未检查的情况下把来路不明的项目文件放进 `workspace/`。可在「本机终端」用 `ls -la` / `cat` 查看上述配置文件。
-  - 开关、撤销与恢复：原生设置「维护 → 自动信任默认工作区」提供自动信任开关、「开启并恢复信任」（手动恢复按钮，引擎运行中后台立即补做信任）以及「撤销当前信任」。开关 `setAutoTrustEnabled` 同步 `.commit()` 持久化并返回真实结果（保存失败只提示失败、不伪报成功也不发恢复 Intent）；「关闭自动信任」只停后续自动写入，不改引擎当前信任也不动撤销标记。撤销走独立的持久化意图 `userOptOut` + `pendingRevocation`：UI 确认撤销先在本线程同步离线落盘这两个标记（**不改 `autoTrustEnabled` 开关值**）并复核落盘成功后，才发带 `EXTRA_PENDING_ONLY_REVOKE=true` 的服务 Intent；`KimiService` 在任何后台线程启动前同步检查 pending 仍存在（若已被用户恢复则直接返回、0 线程 0 HTTP），后台 pending-only worker（`revokePendingWorkspace`）调官方 `POST /api/v1/workspaces/{id}/untrust` 并经 `GET` 复核 `trusted=false` 后才清 `pendingRevocation`（保留 `userOptOut=true`）。**引擎未运行/离线时同样保留持久化撤销意图、不关自动开关**，下次引擎就绪 `ensure` 最优先处理 pending 撤销（即使自动开关关闭）。公开 `revokeDefaultWorkspace`/`untrustDefaultWorkspace` 是 fresh direct 入口，每次显式调用先同步落盘新撤销意图，不受旧恢复影响；后台 `revokePendingWorkspace` 只处理仍存在的 pending（无 pending 时 0 HTTP、0 prefs 写入）。上游撤销信任直接删除信任记录文件、本身不写“曾撤销”墓碑，因此 App 在曾确认该路径已信任（`observedRoot` 基线）后，若后续启动通过 HTTP 200 明确读到 `trusted=false`（网络异常/超时绝不误判），同步持久化 `userOptOut=true`，后续启动 0 HTTP 短路、不再擅自改回（尊重 untrust 撤销语义）；若用户在官方 UI 手动重新信任，上游信任立即生效，App 在恢复自动管理（点「开启并恢复信任」或开启开关）前保持暂停写入状态，也不反向撤销。撤销在途若用户点恢复，复核落盘原子保留恢复状态（不回填 `observedRoot`）并取消本轮撤销。
+  - 开关、撤销与恢复：原生设置「高级设置 → 自动信任默认工作区」提供自动信任开关、「开启并恢复信任」（手动恢复按钮，引擎运行中后台立即补做信任）以及「撤销当前信任」。开关 `setAutoTrustEnabled` 同步 `.commit()` 持久化并返回真实结果（保存失败只提示失败、不伪报成功也不发恢复 Intent）；「关闭自动信任」只停后续自动写入，不改引擎当前信任也不动撤销标记。撤销走独立的持久化意图 `userOptOut` + `pendingRevocation`：UI 确认撤销先在本线程同步离线落盘这两个标记（**不改 `autoTrustEnabled` 开关值**）并复核落盘成功后，才发带 `EXTRA_PENDING_ONLY_REVOKE=true` 的服务 Intent；`KimiService` 在任何后台线程启动前同步检查 pending 仍存在（若已被用户恢复则直接返回、0 线程 0 HTTP），后台 pending-only worker（`revokePendingWorkspace`）调官方 `POST /api/v1/workspaces/{id}/untrust` 并经 `GET` 复核 `trusted=false` 后才清 `pendingRevocation`（保留 `userOptOut=true`）。**引擎未运行/离线时同样保留持久化撤销意图、不关自动开关**，下次引擎就绪 `ensure` 最优先处理 pending 撤销（即使自动开关关闭）。公开 `revokeDefaultWorkspace`/`untrustDefaultWorkspace` 是 fresh direct 入口，每次显式调用先同步落盘新撤销意图，不受旧恢复影响；后台 `revokePendingWorkspace` 只处理仍存在的 pending（无 pending 时 0 HTTP、0 prefs 写入）。上游撤销信任直接删除信任记录文件、本身不写“曾撤销”墓碑，因此 App 在曾确认该路径已信任（`observedRoot` 基线）后，若后续启动通过 HTTP 200 明确读到 `trusted=false`（网络异常/超时绝不误判），同步持久化 `userOptOut=true`，后续启动 0 HTTP 短路、不再擅自改回（尊重 untrust 撤销语义）；若用户在官方 UI 手动重新信任，上游信任立即生效，App 在恢复自动管理（点「开启并恢复信任」或开启开关）前保持暂停写入状态，也不反向撤销。撤销在途若用户点恢复，复核落盘原子保留恢复状态（不回填 `observedRoot`）并取消本轮撤销。
   - 首次轻提示与启动预算：首次自动信任写入并复核成功后只弹一次轻量 Toast 告知已信任及会加载的配置类型（设置项中仍可随时关闭）。自动登记/信任在服务后台线程、WebView 加载 URL 前执行（避免前端先缓存 `trusted=false` 或闪出信任弹窗），总预算上限约 8s（单次 connect ≤1.5s、read ≤3s，退避切片 ≤100ms 检查进程活性与开关/撤销状态）；超时/预算耗尽只记录 `outcome`/`elapsedMs`/`attempts` 并返回 `false`，不影响后续 `engineUiReady` 判定——只要 token 与进程仍健康就照常发布 UI，引擎子进程不会被杀也不被无限阻塞。
 ```
 
@@ -1194,22 +1180,22 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
 
-- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置「模型」分组「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`；④ 引擎就绪后、WebView 加载前经官方 REST 登记 App 默认 `workspace/` 工作区并自动信任（只信任该目录，不改全局 `workspace.requireTrust`、不设 `KIMI_CODE_TRUST_WORKSPACE`；持久化尊重用户撤销 opt-out，支持设置页开关/恢复/撤销与首次一次性提示）。
+- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置首页的官方设置入口「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`；④ 引擎就绪后、WebView 加载前经官方 REST 登记 App 默认 `workspace/` 工作区并自动信任（只信任该目录，不改全局 `workspace.requireTrust`、不设 `KIMI_CODE_TRUST_WORKSPACE`；持久化尊重用户撤销 opt-out，支持设置页开关/恢复/撤销与首次一次性提示）。
 ```
 替换为：
 ```kotlin
 
-- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置「模型」分组「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`。
+- **上游兼容补丁隔离**：替上游官方问题临时补的兼容代码独立放在 `upstream-compat/`，原生代码只留薄挂点，统一门面 `UpstreamCompat`，拆除条件、可机读清单 `upstream-compat/manifest.json`、原子预检脚本 `upstream-compat/tests/verify_manifest.py` 与原样恢复步骤见 [`upstream-compat/README.md`](upstream-compat/README.md)。当前包含：① 输入法左右滑光标防焦点逃逸护栏（`MainActivity` 与 `RemoteControlActivity` 均生效）；② 本机手机页 `/devices/<id>` 假切换与官方 `code-rc` 设备链接拦截进内置 `RemoteControlActivity`（独立 `remote-control` profile，含离线 Toast 与立即重试；其中本地假路径拦截为临时补丁，官方链接进内置远控属可选长期产品集成）；③ 原生设置首页的官方设置入口「官方完整设置」入口，在手机页内叠层打开官方 `SettingsDialog`。
 ```
 
 **13. `README.md` — remove settings hierarchy bullet mention of autoTrust row**
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
-发送使用遥测、自动信任默认工作区、检查更新
+发送使用遥测、自动信任默认工作区、环境迁移与备份
 ```
 替换为：
 ```kotlin
-发送使用遥测、检查更新
+发送使用遥测、环境迁移与备份
 ```
 
 说明：

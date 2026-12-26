@@ -63,11 +63,11 @@ object DesktopSettingsCompat {
 原生层只调用 `com.kimbox.upstreamcompat.UpstreamCompat` 门面，不直接 import `DesktopSettingsCompat`：
 
 - `MainActivity` 的 `WebViewClient.onPageFinished` 调用 `UpstreamCompat.onPageFinished(view, url)`，由它同时转发给 `KeyboardSwipeCompat.onPageFinished` 和 `DesktopSettingsCompat.onPageFinished`（只挂这一条，不要重复调）。
-- `MainActivity.showSettingsDialog()` 的 `"模型"` 分组里加一行：
+- `MainActivity.showSettingsDialog()` 在外观选项下单独展示官方入口，原生供应商编辑器保留但隐藏：
   ```kotlin
   UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() }
   ```
-  该行由 `UpstreamCompat.settingsMenuRow` 构造（文案「官方完整设置」，副标题「通用、账户、模型供应商、SSH、插件、实验室等完整设置」），点击时先执行 `beforeOpen()`（即 `sheet.dismiss()`，原生 `Ui.Sheet` 是 Android Dialog，网页 JS 看不到也关不掉），再调 `UpstreamCompat.openOfficialSettings(activity, webView)` → `DesktopSettingsCompat.openOfficialSettings(...)`。
+  该行由 `UpstreamCompat.settingsMenuRow` 构造（文案「官方完整设置」，副标题「账户、供应商与模型、SSH、插件等」），点击时先执行 `beforeOpen()`（即 `sheet.dismiss()`，原生 `Ui.Sheet` 是 Android Dialog，网页 JS 看不到也关不掉），再调 `UpstreamCompat.openOfficialSettings(activity, webView)` → `DesktopSettingsCompat.openOfficialSettings(...)`。
 - `MainActivity.onBackPressed` 用 `UpstreamCompat.handleBackPressed(web) { settingsConsumed -> ... }`（转发 `DesktopSettingsCompat.handleBack`）包裹原有返回逻辑：收到 `true` 直接消费返回，收到 `false` 才继续跑原有 `CLOSE_WEB_OVERLAY_JS` → `web.canGoBack()` → `moveTaskToBack(true)`。
 - `RemoteControlActivity` 的 `onPageFinished` 末尾也有一行 `com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)`（主要为键盘护栏挂载，顺带注入设置 `guard.js`；`guard.js` 仅在 `.settings-dialog` 可见时拦 `Ctrl+,`，对 RC 页无副作用）。`RemoteControlActivity` 的菜单**不挂** `settingsMenuRow`（菜单行只在 `MainActivity.showSettingsDialog()`），返回键也不走 `UpstreamCompat.handleBackPressed`（内置 RC 页只挂问题 1 键盘护栏与无害的 `guard.js`）。
 

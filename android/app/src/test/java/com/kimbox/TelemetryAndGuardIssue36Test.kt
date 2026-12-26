@@ -26,7 +26,7 @@ class TelemetryAndGuardIssue36Test {
 
         val c = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
         val activity = c.get()
-        MainActivity::class.java.getDeclaredMethod("showSettingsDialog").apply { isAccessible = true }.invoke(activity)
+        MainActivity::class.java.getDeclaredMethod("showAdvancedSettingsDialog").apply { isAccessible = true }.invoke(activity)
         shadowOf(android.os.Looper.getMainLooper()).idle()
         val dialog = ShadowDialog.getLatestDialog()
         val row = findClickableRowWithText(dialog!!.window!!.decorView, "发送使用遥测")

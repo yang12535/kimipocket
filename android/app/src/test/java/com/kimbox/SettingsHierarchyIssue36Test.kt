@@ -65,83 +65,87 @@ class SettingsHierarchyIssue36Test {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
-    @Test fun defaultSettingsKeepsOrdinaryFeaturesAndSingleDebugEntryWithoutFoldedLabels() {
+    @Test fun mainSettingsShowsShortcutsOnceAndHidesAdvancedActionsAndNativeProviderEditor() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         try {
             val d = openSettings(controller.get())
             val labels = texts(d)
-            for (ordinary in listOf("外观", "供应商与模型", "远程控制", "文件中转站", "导出文件",
-                    "任务完成通知", "手机存储", "重启引擎", "发送使用遥测",
-                    "检查更新")) {
-                assertTrue("main settings must keep '$ordinary'", labels.contains(ordinary))
+            assertTrue(labels.contains("外观"))
+            for (title in listOf("远程控制", "文件中转站", "本机终端", "刷新页面",
+                    "任务完成通知", "手机存储", "检查更新", "高级设置")) {
+                assertEquals(title, 1, labels.count { it == title })
+                assertNotNull(title, clickableRow(d, title))
             }
-            assertFalse(labels.any { it.contains("OAuth") })
-            assertFalse("main settings must not show 本机终端 row", labels.contains("本机终端"))
-            assertFalse("main settings must not show 刷新页面 row", labels.contains("刷新页面"))
-            assertEquals(1, clickableRowsWithTitle(d, "调试").size)
-            assertEquals(1, labels.count { it == "调试" })
+            for (hidden in listOf("调试", "供应商与模型", "导出文件", "环境迁移与备份",
+                    "重启引擎", "发送使用遥测", "OAuth 续期护栏")) {
+                assertFalse(hidden, labels.contains(hidden))
+            }
         } finally {
             ShadowDialog.getLatestDialog()?.dismiss()
             controller.destroy()
         }
     }
 
-    private fun clickableRowsWithTitle(d: Dialog, title: String): List<View> {
-        val found = mutableListOf<View>()
-        for (tv in views(d.window!!.decorView).filterIsInstance<TextView>()) {
-            if (tv.text.toString() != title) continue
-            var p = tv.parent
-            while (p is View) {
-                if (p.isClickable && !found.contains(p)) { found.add(p); break }
-                p = p.parent
-            }
-        }
-        return found
-    }
-
-    @Test fun debugEntryShowsGroupedSubmenuAndFooterBackReturnsToMain() {
+    @Test fun advancedEntryShowsGroupedSubmenuAndFooterBackReturnsToMain() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         try {
             val main = openSettings(controller.get())
-            clickRow(main, "调试")
-            assertFalse("main sheet must dismiss when entering debug", main.isShowing)
-            val debug = ShadowDialog.getLatestDialog()
-            assertNotNull(debug)
-            assertTrue(debug.isShowing)
-            val labels = texts(debug)
-            for (expected in listOf("调试", "页面与连接", "登录诊断", "OAuth 续期护栏", "开发与终端", "刷新页面", "本机终端", "返回设置")) {
-                assertTrue("debug submenu must show '$expected'", labels.contains(expected))
+            clickRow(main, "高级设置")
+            assertFalse("main sheet must dismiss when entering advanced", main.isShowing)
+            val advanced = ShadowDialog.getLatestDialog()
+            assertNotNull(advanced)
+            assertTrue(advanced.isShowing)
+            val labels = texts(advanced)
+            for (expected in listOf("高级设置", "引擎", "隐私与权限", "登录诊断", "文件与环境", "返回设置")) {
+                assertTrue(expected, labels.contains(expected))
             }
-            assertTrue(labels.any { it.contains("排查与开发工具") })
-
-            clickRow(debug, "返回设置")
-            assertFalse(debug.isShowing)
+            for (title in listOf("重启引擎", "发送使用遥测", "导出文件", "环境迁移与备份", "OAuth 续期护栏")) {
+                assertNotNull(title, clickableRow(advanced, title))
+            }
+            for (hidden in listOf("本机终端", "刷新页面", "检查更新", "供应商与模型")) {
+                assertFalse(hidden, labels.contains(hidden))
+            }
+            clickRow(advanced, "导出文件")
+            assertTrue("empty export keeps advanced settings open", advanced.isShowing)
+            val export = java.io.File(controller.get().filesDir, "home/exports/example.txt")
+            export.parentFile!!.mkdirs()
+            export.writeText("example")
+            clickRow(advanced, "导出文件")
+            val picker = ShadowDialog.getLatestDialog()
+            assertTrue(texts(picker).contains("example.txt"))
+            picker.cancel()
+            shadowOf(Looper.getMainLooper()).idle()
+            val returned = ShadowDialog.getLatestDialog()
+            assertTrue(texts(returned).contains("登录诊断"))
+            export.delete()
+            clickRow(returned, "返回设置")
+            assertFalse(returned.isShowing)
             val backMain = ShadowDialog.getLatestDialog()
-            assertNotSame(debug, backMain)
+            assertNotSame(returned, backMain)
             assertTrue(backMain.isShowing)
             val backLabels = texts(backMain)
             assertTrue(backLabels.contains("检查更新"))
-            assertTrue(backLabels.contains("调试"))
-            assertFalse(backLabels.contains("刷新页面"))
-            assertFalse(backLabels.contains("本机终端"))
+            assertTrue(backLabels.contains("高级设置"))
+            assertTrue(backLabels.contains("刷新页面"))
+            assertTrue(backLabels.contains("本机终端"))
         } finally {
             ShadowDialog.getLatestDialog()?.dismiss()
             controller.destroy()
         }
     }
 
-    @Test fun debugSubmenuCancelReturnsToMainSettings() {
+    @Test fun advancedSubmenuCancelReturnsToMainSettings() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         try {
             val main = openSettings(controller.get())
-            clickRow(main, "调试")
-            val debug = ShadowDialog.getLatestDialog()
-            assertTrue(debug.isShowing)
-            debug.cancel()
+            clickRow(main, "高级设置")
+            val advanced = ShadowDialog.getLatestDialog()
+            assertTrue(advanced.isShowing)
+            advanced.cancel()
             shadowOf(Looper.getMainLooper()).idle()
-            assertFalse(debug.isShowing)
+            assertFalse(advanced.isShowing)
             val backMain = ShadowDialog.getLatestDialog()
-            assertNotSame(debug, backMain)
+            assertNotSame(advanced, backMain)
             assertTrue(backMain.isShowing)
             assertTrue(texts(backMain).contains("任务完成通知"))
             backMain.dismiss()
@@ -151,7 +155,7 @@ class SettingsHierarchyIssue36Test {
         }
     }
 
-    @Test fun debugSubmenuRefreshActionPreservesOriginalLoadAndNotReadyToast() {
+    @Test fun mainRefreshActionPreservesOriginalLoadAndNotReadyToast() {
         val oldUrl = KimiState.url
         val c = Robolectric.buildActivity(MainActivity::class.java).create()
         try {
@@ -170,10 +174,8 @@ class SettingsHierarchyIssue36Test {
             overlay.visibility = View.VISIBLE
 
             val main = openSettings(activity)
-            clickRow(main, "调试")
-            val debug = ShadowDialog.getLatestDialog()
-            clickRow(debug, "刷新页面")
-            assertFalse(debug.isShowing)
+            clickRow(main, "刷新页面")
+            assertFalse(main.isShowing)
             assertEquals(base, loadedUrlField.get(activity))
             assertEquals(listOf(base), rw.loaded)
             assertEquals(View.GONE, overlay.visibility)
@@ -181,8 +183,7 @@ class SettingsHierarchyIssue36Test {
             ShadowToast.reset()
             KimiState.url = null
             val main2 = openSettings(activity)
-            clickRow(main2, "调试")
-            clickRow(ShadowDialog.getLatestDialog(), "刷新页面")
+            clickRow(main2, "刷新页面")
             assertEquals("引擎未就绪，暂无页面可刷新", ShadowToast.getTextOfLatestToast())
             assertEquals(listOf(base), rw.loaded)
         } finally {
@@ -192,7 +193,7 @@ class SettingsHierarchyIssue36Test {
         }
     }
 
-    @Test fun debugSubmenuTerminalRowPreservesRunningStateDimAndLaunchBehavior() {
+    @Test fun mainTerminalRowPreservesRunningStateDimAndLaunchBehavior() {
         val oldRunning = KimiState.running
         val app = RuntimeEnvironment.getApplication()
         val appShadow = shadowOf(app)
@@ -203,10 +204,7 @@ class SettingsHierarchyIssue36Test {
 
             KimiState.running = false
             val main1 = openSettings(activity)
-            assertNull(clickableRow(main1, "本机终端"))
-            clickRow(main1, "调试")
-            val debug1 = ShadowDialog.getLatestDialog()
-            val stoppedRow = clickableRow(debug1, "本机终端")!!
+            val stoppedRow = clickableRow(main1, "本机终端")!!
             assertTrue(abs(stoppedRow.alpha - 0.55f) < 0.01f)
             ShadowToast.reset()
             assertTrue(stoppedRow.performClick())
@@ -216,8 +214,7 @@ class SettingsHierarchyIssue36Test {
 
             KimiState.running = true
             val main2 = openSettings(activity)
-            clickRow(main2, "调试")
-            val runningRow = clickableRow(ShadowDialog.getLatestDialog(), "本机终端")!!
+            val runningRow = clickableRow(main2, "本机终端")!!
             assertTrue(abs(runningRow.alpha - 1.0f) < 0.01f)
             assertTrue(runningRow.performClick())
             shadowOf(Looper.getMainLooper()).idle()

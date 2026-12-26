@@ -55,7 +55,6 @@ class MainActivity : Activity() {
     private var webScheme = "system"
     private var palette: Ui.Palette = Ui.LIGHT
     // 钩子是否已在当前页面里跑起来（收到过回报才算）；没跑起来时的外观选择先存着，钩子就绪后补上
-    private val providerSheets by lazy { ProviderSheets(this, { palette }, File(filesDir, "home")) }
     private var themeHookReady = false
     private var pendingScheme: String? = null
 
@@ -136,7 +135,7 @@ class MainActivity : Activity() {
         """.trimIndent()
     }
 
-    /** agent 把要导出的文件放这里，用户走 设置菜单 → 导出文件（SAF）保存到公共位置 */
+    /** agent 把要导出的文件放这里，用户走 设置 → 高级设置 → 导出文件（SAF）保存到公共位置 */
     private fun exportsDir(): File = File(filesDir, "home/exports")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -432,18 +431,12 @@ class MainActivity : Activity() {
             }
         })
 
-        val provCount = try {
-            Providers.load(ConfigToml.parse(Providers.configFile(File(filesDir, "home")).readText()))
-        } catch (_: Exception) { emptyList() }
-        val staged = StagingArea.list(this)
-        val stagedBytes = StagingArea.totalSize(staged)
-        sheet.group("模型",
-            Ui.row(this, p, "◇", "供应商与模型",
-                if (provCount.isEmpty()) "接入 OpenAI / Anthropic 兼容接口"
-                else "${provCount.size} 个供应商 · ${provCount.sumOf { it.models.size }} 个模型",
-                inCard = true) { sheet.dismiss(); providerSheets.showList() },
+        // 供应商与模型统一从官方设置进入。保留原生 ProviderSheets，首页不再重复读配置。
+        sheet.group(null,
             UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })
 
+        val staged = StagingArea.list(this)
+        val stagedBytes = StagingArea.totalSize(staged)
         sheet.group("工具",
             Ui.row(this, p, "⇄", "远程控制", "控制本机，或打开同账号的其他设备", inCard = true) {
                 sheet.dismiss(); remoteControl.show()
@@ -456,8 +449,13 @@ class MainActivity : Activity() {
                 inCard = true) {
                 sheet.dismiss(); showStagingManager()
             },
-            Ui.row(this, p, "⇩", "导出文件", "把 ~/exports 里的文件存到手机", inCard = true) {
-                sheet.dismiss(); showExportDialog()
+            Ui.row(this, p, ">_", "本机终端", "登录 Kimi、运行手动命令", inCard = true, dim = !KimiState.running) {
+                sheet.dismiss()
+                if (KimiState.running) startActivity(Intent(this, TerminalActivity::class.java))
+                else Toast.makeText(this, "请等待运行环境启动完成", Toast.LENGTH_SHORT).show()
+            },
+            Ui.row(this, p, "⟳", "刷新页面", "页面卡住、一直转圈或断连时用", inCard = true) {
+                sheet.dismiss(); refreshWebPage()
             })
 
         val notifications = getSystemService(android.app.NotificationManager::class.java)
@@ -486,78 +484,17 @@ class MainActivity : Activity() {
             isNewerVersion(appVersion, update.version) -> "本机 $appVersion 比线上 ${update.version} 新"
             else -> "已是最新 · $appVersion"
         }
+        val pendingBackup = RuntimeEnvBackup.hasUnviewedBackup(this)
         sheet.group("维护",
-            Ui.row(this, p, "↺", "重启引擎",
-                if (KimiState.engineThreadActive) "引擎运行中 · 重启保留登录态与工作目录"
-                else "引擎已停止 · 点此拉起引擎（不清除登录态）",
-                inCard = true) {
-                sheet.dismiss(); restartEngineManually()
-            },
-            run {
-                val cfgFile = File(filesDir, "home/.kimi-code/config.toml")
-                val telemetryOn = TelemetryConfig.isEnabled(TelemetryConfig.readConfig(cfgFile))
-                Ui.row(this, p, "⇧", "发送使用遥测",
-                    "第一方使用统计（默认开启）；切换后需重启引擎生效",
-                    inCard = true, trailing = null,
-                    trailingView = Ui.pill(this, p, if (telemetryOn) "已开启" else "已关闭",
-                        if (telemetryOn) p.ok else p.sub, showDot = true)) {
-                    val next = !TelemetryConfig.isEnabled(TelemetryConfig.readConfig(cfgFile))
-                    try {
-                        TelemetryConfig.writeEnabled(cfgFile, next)
-                        sheet.dismiss()
-                        promptRestartForTelemetry(!next)
-                    } catch (e: Exception) {
-                        Toast.makeText(this, "写入配置失败：${e.message}", Toast.LENGTH_LONG).show()
-                    }
-                }
-            },
-            run {
-                val trustUi = UpstreamCompat.getTrustUiState(this)
-                val autoTrust = trustUi.autoTrustEnabled
-                val optOut = trustUi.userOptOut
-                val effectiveOn = autoTrust && !optOut
-                val sub = when {
-                    trustUi.pendingRevocation && trustUi.revokeStatus.name == "WAITING_ENGINE" -> "撤销已提交 · 等待引擎就绪执行或重试 · 点此查看"
-                    trustUi.pendingRevocation -> "上次撤销未完成 · 点此查看或重试撤销"
-                    optOut -> "已因撤销信任而暂停自动信任 · 点此恢复"
-                    !autoTrust -> "已关闭后续自动信任（不会撤销引擎既有信任） · 点此查看"
-                    else -> "信任自带 workspace 目录（会加载其中 MCP 与权限规则）"
-                }
-                Ui.row(this, p, "✓", "自动信任默认工作区", sub,
-                    inCard = true, trailing = null,
-                    trailingView = Ui.pill(this, p,
-                        if (trustUi.pendingRevocation) "待撤销" else if (effectiveOn) "已开启" else if (optOut) "已暂停" else "已关闭",
-                        if (effectiveOn) p.ok else p.sub, showDot = true)) {
-                    showWorkspaceTrustDialog()
-                }
-            },
             Ui.row(this, p, "↻", "检查更新", updateSub, inCard = true, dot = updateUnseen,
                 trailingView = if (updateAvailable) Ui.pill(this, p, "NEW", p.danger, showDot = false) else null) {
                 sheet.dismiss(); showUpdateDialog()
+            },
+            Ui.row(this, p, "⌘", "高级设置",
+                if (pendingBackup) "有新的环境备份待查看" else "重启引擎、隐私、文件导出与备份",
+                inCard = true, dot = pendingBackup) {
+                sheet.dismiss(); showAdvancedSettingsDialog()
             })
-        run {
-            val backupState = RuntimeEnvBackup.readLatest(this)
-            val sub = when {
-                backupState == null -> "自装 apt 包与配置的持久目录、差量备份与迁移提示"
-                backupState.unviewed -> "有新备份待查看 · 自装包：${backupState.extraPackagesSummary}"
-                else -> "最近备份 ${backupState.createdAt.take(10)} · 自装包 ${backupState.extraPackageCount} 个"
-            }
-            sheet.group(null,
-                Ui.row(this, p, "▣", "环境迁移与备份", sub, inCard = true, dot = backupState?.unviewed == true,
-                    trailingView = if (backupState?.unviewed == true) Ui.pill(this, p, "待处理", p.danger, showDot = false) else null) {
-                    RuntimeEnvBackup.markLatestViewed(this)
-                    refreshDot()
-                    sheet.dismiss()
-                    showEnvMigrationDialog()
-                },
-                topMarginDp = 10,
-            )
-        }
-
-        sheet.group(null,
-            Ui.row(this, p, "⌘", "调试", "页面、登录状态与终端", inCard = true) {
-                sheet.dismiss(); showDebugSettingsDialog()
-            }, topMarginDp = 18)
 
         sheet.add(Ui.footnote(this, p, "提示：长按悬浮钮可快速切换亮 / 暗"), topMarginDp = 16)
         sheet.show()
@@ -642,14 +579,7 @@ class MainActivity : Activity() {
             sheet.group("已保留的备份归档（最多保留最近 3 份，确认迁移完成后再删）", *rows)
         }
 
-        sheet.addFooter(Ui.button(this, p, "返回设置", primary = false) {
-            sheet.dismiss()
-            showSettingsDialog()
-        }.apply { minimumHeight = dp(48) })
-        sheet.dialog.setOnCancelListener {
-            if (!isFinishing && !isDestroyed) showSettingsDialog()
-        }
-        sheet.show()
+        showWithBack(sheet, "返回高级设置", ::showAdvancedSettingsDialog)
     }
 
     private fun showEnvPromptPreview(prompt: String, backArchive: File?) {
@@ -698,16 +628,83 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showDebugSettingsDialog() {
+    private fun showAdvancedSettingsDialog() {
         val p = palette
-        val engineState = if (KimiState.running) "引擎运行中" else "引擎未运行"
-        val sheet = Ui.Sheet(this, p, "调试", "$engineState · 排查与开发工具")
+        val engineState = when {
+            KimiState.running -> "引擎运行中"
+            KimiState.engineThreadActive -> "引擎正在启动或重试"
+            else -> "引擎已停止"
+        }
+        val sheet = Ui.Sheet(this, p, "高级设置", engineState)
         sheet.maxBodyHeight(0.78f)
 
-        sheet.group("页面与连接",
-            Ui.row(this, p, "⟳", "刷新页面", "页面卡住、一直转圈或断连时用", inCard = true) {
-                sheet.dismiss(); refreshWebPage()
+        sheet.group("引擎",
+            Ui.row(this, p, "↺", "重启引擎",
+                "保留登录状态和工作目录，会中断当前任务",
+                inCard = true) {
+                sheet.dismiss(); restartEngineManually()
             }, topMarginDp = 10)
+
+        sheet.group("隐私与权限",
+            run {
+                val cfgFile = File(filesDir, "home/.kimi-code/config.toml")
+                val telemetryOn = TelemetryConfig.isEnabled(TelemetryConfig.readConfig(cfgFile))
+                Ui.row(this, p, "⇧", "发送使用遥测",
+                    "向 Kimi 发送使用统计，重启引擎后生效",
+                    inCard = true, trailing = null,
+                    trailingView = Ui.pill(this, p, if (telemetryOn) "已开启" else "已关闭",
+                        if (telemetryOn) p.ok else p.sub, showDot = true)) {
+                    val next = !TelemetryConfig.isEnabled(TelemetryConfig.readConfig(cfgFile))
+                    try {
+                        TelemetryConfig.writeEnabled(cfgFile, next)
+                        sheet.dismiss()
+                        promptRestartForTelemetry(!next)
+                    } catch (e: Exception) {
+                        Toast.makeText(this, "写入配置失败：${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            run {
+                val trustUi = UpstreamCompat.getTrustUiState(this)
+                val autoTrust = trustUi.autoTrustEnabled
+                val optOut = trustUi.userOptOut
+                val effectiveOn = autoTrust && !optOut
+                val sub = when {
+                    trustUi.pendingRevocation && trustUi.revokeStatus.name == "WAITING_ENGINE" -> "撤销已提交 · 等待引擎就绪执行或重试 · 点此查看"
+                    trustUi.pendingRevocation -> "上次撤销未完成 · 点此查看或重试撤销"
+                    optOut -> "已因撤销信任而暂停自动信任 · 点此恢复"
+                    !autoTrust -> "已关闭后续自动信任（不会撤销引擎既有信任） · 点此查看"
+                    else -> "信任自带 workspace 目录（会加载其中 MCP 与权限规则）"
+                }
+                Ui.row(this, p, "✓", "自动信任默认工作区", sub,
+                    inCard = true, trailing = null,
+                    trailingView = Ui.pill(this, p,
+                        if (trustUi.pendingRevocation) "待撤销" else if (effectiveOn) "已开启" else if (optOut) "已暂停" else "已关闭",
+                        if (effectiveOn) p.ok else p.sub, showDot = true)) {
+                    showWorkspaceTrustDialog()
+                }
+            },
+        )
+
+        run {
+            val backupState = RuntimeEnvBackup.readLatest(this)
+            val sub = when {
+                backupState == null -> "查看备份，恢复自装工具与配置"
+                backupState.unviewed -> "有新备份待查看 · 自装包：${backupState.extraPackagesSummary}"
+                else -> "最近备份 ${backupState.createdAt.take(10)} · 自装包 ${backupState.extraPackageCount} 个"
+            }
+            sheet.group("文件与环境",
+                Ui.row(this, p, "▣", "环境迁移与备份", sub, inCard = true, dot = backupState?.unviewed == true,
+                    trailingView = if (backupState?.unviewed == true) Ui.pill(this, p, "待处理", p.danger, showDot = false) else null) {
+                    RuntimeEnvBackup.markLatestViewed(this)
+                    refreshDot()
+                    sheet.dismiss()
+                    showEnvMigrationDialog()
+                },
+                Ui.row(this, p, "⇩", "导出文件", "把 ~/exports 里的文件存到手机", inCard = true) {
+                    showExportDialog(sheet)
+                })
+        }
 
         sheet.group("登录诊断",
             run {
@@ -717,24 +714,20 @@ class MainActivity : Activity() {
                     trailingView = Ui.pill(this, p,
                         if (guardState == OAuthGuardStatus.State.UNSUPPORTED) "未生效" else "详情",
                         if (guardState == OAuthGuardStatus.State.UNSUPPORTED) p.danger else p.sub)) {
-                    sheet.dismiss(); showOAuthGuardDialog()
+                    showOAuthGuardDialog()
                 }
             })
 
-        sheet.group("开发与终端",
-            Ui.row(this, p, ">_", "本机终端", "登录 Kimi、运行手动命令", inCard = true, dim = !KimiState.running) {
-                sheet.dismiss()
-                if (KimiState.running) startActivity(Intent(this, TerminalActivity::class.java))
-                else Toast.makeText(this, "请等待运行环境启动完成", Toast.LENGTH_SHORT).show()
-            })
+        showWithBack(sheet, "返回设置", ::showSettingsDialog)
+    }
 
-        sheet.add(Ui.footnote(this, p, "登录异常时可在「OAuth 续期护栏」中查看诊断信息。"), topMarginDp = 14)
-        sheet.addFooter(Ui.button(this, p, "返回设置", primary = false) {
+    private fun showWithBack(sheet: Ui.Sheet, label: String, back: () -> Unit) {
+        sheet.addFooter(Ui.button(this, sheet.p, label, primary = false) {
             sheet.dismiss()
-            showSettingsDialog()
+            back()
         }.apply { minimumHeight = dp(48) })
         sheet.dialog.setOnCancelListener {
-            if (!isFinishing && !isDestroyed) showSettingsDialog()
+            if (!isFinishing && !isDestroyed) back()
         }
         sheet.show()
     }
@@ -845,7 +838,8 @@ class MainActivity : Activity() {
             .setTitle(if (enabled) "已开启使用遥测" else "已关闭使用遥测")
             .setMessage("已写入 config.toml（telemetry ${if (enabled) "默认开启" else "= false"}），不影响其它模型/密钥配置。重启引擎后生效。")
             .setPositiveButton("立即重启引擎") { _, _ -> restartEngineManually() }
-            .setNegativeButton("稍后手动重启", null)
+            .setNegativeButton("稍后手动重启") { _, _ -> showAdvancedSettingsDialog() }
+            .setOnCancelListener { if (!isFinishing && !isDestroyed) showAdvancedSettingsDialog() }
             .show()
     }
 
@@ -1236,7 +1230,7 @@ class MainActivity : Activity() {
                 val guardState = OAuthGuardStatus.stateFromFile(File(filesDir, "logs/kimi.log"), maxBytes = 128 * 1024)
                 guardBanner.visibility = if (guardState == OAuthGuardStatus.State.UNSUPPORTED) View.VISIBLE else View.GONE
                 if (UpstreamCompat.consumeFirstTrustNotice(this@MainActivity)) {
-                    Toast.makeText(this@MainActivity, "已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 维护中关闭或撤销）", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 高级设置中关闭或撤销）", Toast.LENGTH_LONG).show()
                 }
             }
             val url = KimiState.url
@@ -1260,7 +1254,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showExportDialog() {
+    private fun showExportDialog(parent: Ui.Sheet) {
         val dir = exportsDir()
         val files = if (dir.isDirectory) dir.listFiles()?.filter { it.isFile } ?: emptyList() else emptyList()
         if (files.isEmpty()) {
@@ -1268,6 +1262,7 @@ class MainActivity : Activity() {
             return
         }
         val p = palette
+        parent.dismiss()
         val sheet = Ui.Sheet(this, p, "导出文件", "选一个文件，再选保存位置")
         for (f in files.sortedByDescending { it.lastModified() }) {
             sheet.add(Ui.row(this, p, "▤", f.name, Ui.formatSize(f.length())) {
@@ -1275,7 +1270,7 @@ class MainActivity : Activity() {
             })
         }
         sheet.maxBodyHeight(0.6f)
-        sheet.show()
+        showWithBack(sheet, "返回高级设置", ::showAdvancedSettingsDialog)
     }
 
     // ── 文件中转站 ──────────────────────────────────────────

@@ -94,7 +94,7 @@ class EngineRecoveryIssue36Test {
         val activity = c.get()
         shadowOf(Looper.getMainLooper()).idle()
 
-        val m = MainActivity::class.java.getDeclaredMethod("showSettingsDialog").apply { isAccessible = true }
+        val m = MainActivity::class.java.getDeclaredMethod("showAdvancedSettingsDialog").apply { isAccessible = true }
         m.invoke(activity)
         shadowOf(Looper.getMainLooper()).idle()
         val dialog = ShadowDialog.getLatestDialog()

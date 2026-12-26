@@ -60,7 +60,7 @@ class WorkspaceTrustSettingsIssue36Test {
         assertTrue(UpstreamCompat.isAutoTrustEnabled(app))
         assertFalse(UpstreamCompat.isUserOptOut(app))
 
-        MainActivity::class.java.getDeclaredMethod("showSettingsDialog").apply { isAccessible = true }.invoke(activity)
+        MainActivity::class.java.getDeclaredMethod("showAdvancedSettingsDialog").apply { isAccessible = true }.invoke(activity)
         shadowOf(Looper.getMainLooper()).idle()
         val row = findClickableRowWithText(ShadowDialog.getLatestDialog()!!.window!!.decorView, "自动信任默认工作区")
         assertNotNull(row)
@@ -70,7 +70,7 @@ class WorkspaceTrustSettingsIssue36Test {
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(UpstreamCompat.isAutoTrustEnabled(app))
 
-        MainActivity::class.java.getDeclaredMethod("showSettingsDialog").apply { isAccessible = true }.invoke(activity)
+        MainActivity::class.java.getDeclaredMethod("showAdvancedSettingsDialog").apply { isAccessible = true }.invoke(activity)
         shadowOf(Looper.getMainLooper()).idle()
         val row2 = findClickableRowWithText(ShadowDialog.getLatestDialog()!!.window!!.decorView, "自动信任默认工作区")
         assertNotNull(row2)

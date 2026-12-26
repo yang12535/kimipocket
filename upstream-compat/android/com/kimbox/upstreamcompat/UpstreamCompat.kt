@@ -60,7 +60,7 @@ object UpstreamCompat {
     fun settingsMenuRow(activity: Activity, p: Ui.Palette, webView: WebView, beforeOpen: () -> Unit): View {
         return Ui.row(
             activity, p, "⚙", "官方完整设置",
-            "通用、账户、模型供应商、SSH、插件、实验室等完整设置",
+            "账户、供应商与模型、SSH、插件等",
             inCard = true,
         ) {
             beforeOpen()

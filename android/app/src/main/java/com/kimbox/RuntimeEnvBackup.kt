@@ -504,7 +504,7 @@ internal object RuntimeEnvBackup {
 1. 禁止把本归档直接解压覆盖 /data/data/com.kimbox/files/usr 或 HOME/usr（旧二进制会污染新运行时）。
 2. 只在 HOME/tmp/ 下新建临时目录解开查看：用运行时自带 tar -xzf 归档 -C 临时目录。
 3. 使用 App 普通 UID 操作，不要用 root/su；不要把本包上传到外部网络（含你的私有配置）。
-4. 详细迁移步骤见同目录 .prompt.txt 或 App「设置 → 维护 → 环境迁移与备份」里的提示词。
+4. 详细迁移步骤见同目录 .prompt.txt 或 App「设置 → 高级设置 → 环境迁移与备份」里的提示词。
 """
 
     fun buildMigrationPrompt(manifest: JSONObject): String {
@@ -558,7 +558,7 @@ TMPD="@DOLLAR@(mktemp -d @DOLLAR@HOME/tmp/env-restore-XXXXXX)" && "@DOLLAR@PREFI
 1. **盘点与对比**：读上面的 `@MANIFEST@`（或解压临时目录里的 `manifest.json` 与 `dpkg-status.orig`），对照当前 `@DOLLAR@PREFIX/var/lib/dpkg/status`（或 `dpkg -l`），确认哪些自装包当前缺失。注意：归档里的 `etc/` 是旧 `@DOLLAR@PREFIX/etc/` 的内容，`local/` 对应旧 `@DOLLAR@PREFIX/local/`。
 2. **一次性问我确认恢复方式（给出推荐项）**：
    - **方案 A（默认推荐，永久免疫运行时升级清空）**：按 `@DOLLAR@HOME/.kimi-code/AGENTS.md` 里的「安装环境（持久保留约定）」，把缺失的自装包用 `apt-get download`（连同 `apt-cache depends` 查出的缺失依赖一起下载）→ 在下载目录里执行 `printf '%s\n' "@DOLLAR@PWD"/*.deb | "@DOLLAR@PREFIX/libexec/kimbox-deb-rewrite" 2>&1`（**钩子只从 stdin 读路径列表、不读命令行参数，传参会静默跳过**；确认退出码 0、每个 `.deb` 都有 `完成` 或 `原样放行` 且输出不含 `已中止`）→ `dpkg-deb -x` → 把解出的 `data/data/com.kimbox/files/usr/.` 用 `cp -a` 合并拷到 `@DOLLAR@HOME/usr/`；把 `@DOLLAR@HOME/usr/bin`、`@DOLLAR@HOME/usr/lib` 合并去重写进 `@DOLLAR@HOME/path.json`（JSON 示例（绝对路径以真实 `@DOLLAR@HOME` 为准）：`{"version":1,"PATH":["@DOLLAR@HOME/usr/bin"],"LD_LIBRARY_PATH":["@DOLLAR@HOME/usr/lib"]}`）；对依赖私有 `.so` 的命令在 `@DOLLAR@HOME/usr/bin/<命令>` 放 wrapper 脚本（内容三行：① `#!@DOLLAR@PREFIX/bin/bash` ② `export LD_LIBRARY_PATH=@DOLLAR@HOME/usr/lib:@DOLLAR@{LD_LIBRARY_PATH:-@DOLLAR@PREFIX/lib}` ③ `exec <真身绝对路径> "@DOLLAR@@"`，并 `chmod +x`）。
-     若希望我重启引擎后 Bash 工具自动带上 `@DOLLAR@HOME/usr/bin`，把 `[ -f "@DOLLAR@HOME/.kimi-code/work-env.sh" ] && . "@DOLLAR@HOME/.kimi-code/work-env.sh"` 追加到 `@DOLLAR@HOME/.bash_profile`（先读原文件、保留已有内容、不重复追加），并提醒我点「设置 → 维护 → 重启引擎」（Kimi Code 只合并 login shell 的 PATH，不合并 LD_LIBRARY_PATH，所以私有 `.so` 必须靠 wrapper）。
+     若希望我重启引擎后 Bash 工具自动带上 `@DOLLAR@HOME/usr/bin`，把 `[ -f "@DOLLAR@HOME/.kimi-code/work-env.sh" ] && . "@DOLLAR@HOME/.kimi-code/work-env.sh"` 追加到 `@DOLLAR@HOME/.bash_profile`（先读原文件、保留已有内容、不重复追加），并提醒我点「设置 → 高级设置 → 重启引擎」（Kimi Code 只合并 login shell 的 PATH，不合并 LD_LIBRARY_PATH，所以私有 `.so` 必须靠 wrapper）。
    - **方案 B（仅在我明确要求时装回系统 `@DOLLAR@PREFIX`）**：用正常 `apt install` 装回 `@DOLLAR@PREFIX`（在 App 普通 UID 下用运行时自带 apt/dpkg），并明确提醒我：下次 `RUNTIME_VERSION` 升级或自愈重解压还会再重置，除非到时再迁移或改装到 `@DOLLAR@HOME/usr`。
 3. **配置对照恢复（不盲盖）**：查看解压临时目录里的 `etc/`、`local/` 和 `dpkg-status.orig`，找出我自定义过的配置（例如 `etc/apt/` 软件源、`etc/ssh/` 配置、自定义脚本）。逐个与当前文件对照：若只是新增文件且目标不存在可拷入；若与系统新配置冲突，先向我展示差异说明，经我确认后再合并。`local/` 下的自定义脚本若与 `@DOLLAR@HOME/usr` 无关，优先装到 `@DOLLAR@HOME/usr/local/` 或 `@DOLLAR@HOME/usr/bin/` 并登记 `path.json`。
 4. **验证与收尾**：在当前 Bash 先执行 `. "@DOLLAR@HOME/.kimi-code/work-env.sh"`，然后对每个恢复的工具跑 `command -v <命令>` 和 `<命令> --version` 确认能正常运行（同时确认系统 `node --version`、`bash --version` 未被覆盖异常）。**不要只测 `--version` 就收工**：若工具把辅助库/编解码器/脚本路径写死在 `@DOLLAR@PREFIX/libexec/<包>/` 或 `@DOLLAR@PREFIX/share/<包>/`（例如 `7zip` 的 `7z.so` 写死在 `@DOLLAR@PREFIX/libexec/7zip/7z.so`，缺它会 `Codec Load Error` / `Unsupported archive type` 且压缩解压失败），且新 `@DOLLAR@PREFIX` 对应目录不存在（绝不覆盖系统同名文件），补一条指向 `@DOLLAR@HOME/usr/` 内对应目录的软链，并做一次真实功能冒烟测试（如 `7z a` + `7z x` 往返比对文件内容）确认无误。清理你在 `@DOLLAR@HOME/tmp/` 下解压用的临时目录。最后用简体中文向我报告：已恢复哪些工具/配置、哪些没恢复及原因、怎么使用。**不要主动删除备份归档**——只有在我明确说「可以删除备份」时才删除归档文件（以及旁边的 `.manifest.json`、`.prompt.txt`）。

@@ -17,8 +17,17 @@ import org.robolectric.shadows.ShadowDialog
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+// Android 14 在无实体存储卷的测试环境里无法查询所有文件访问权限。
+@Implements(android.os.Environment::class)
+class PreviewEnvironment : org.robolectric.shadows.ShadowEnvironment() {
+    companion object {
+        @JvmStatic @Implementation(minSdk = 30)
+        fun isExternalStorageManager() = true
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk=[34], qualifiers="zh-rCN-w390dp-h844dp-xhdpi")
+@Config(sdk=[34], shadows=[PreviewEnvironment::class], qualifiers="zh-rCN-w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class UiPreviewTest {
     fun latest() = ShadowDialog.getLatestDialog()
@@ -42,7 +51,43 @@ class UiPreviewTest {
         c.drawColor(Color.rgb(145,145,145)); v.draw(c)
         File(outDir(),"$name.png").outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
     }
+    private fun settings(p: Ui.Palette, tag: String) {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create()
+        val a = controller.get()
+        val running = KimiState.running
+        try {
+            KimiState.running = true
+            MainActivity::class.java.getDeclaredField("palette").apply { isAccessible = true }.set(a, p)
+            MainActivity::class.java.getDeclaredField("webScheme").apply { isAccessible = true }
+                .set(a, if (p == Ui.DARK) "dark" else "light")
+            MainActivity::class.java.getDeclaredMethod("showSettingsDialog").apply { isAccessible = true }.invoke(a)
+            fun capture(page: String) {
+                snap("$tag-$page")
+                val scroll = views(latest().window!!.decorView).filterIsInstance<ScrollView>().first()
+                if (scroll.canScrollVertically(1)) {
+                    if (tag == "narrow" && page == "settings") {
+                        scroll.scrollTo(0, (scroll.getChildAt(0).height - scroll.height) / 2)
+                        snap("$tag-$page-middle")
+                    }
+                    scroll.scrollTo(0, scroll.getChildAt(0).height)
+                    snap("$tag-$page-bottom")
+                }
+            }
+            capture("settings")
+            click("高级设置")
+            capture("advanced")
+            for (title in listOf("重启引擎", "发送使用遥测", "环境迁移与备份", "导出文件", "OAuth 续期护栏")) {
+                val layout = labels().first { it.text.toString() == title }.layout
+                assertTrue(title, (0 until layout.lineCount).all { layout.getEllipsisCount(it) == 0 })
+            }
+        } finally {
+            latest()?.dismiss()
+            KimiState.running = running
+            controller.destroy()
+        }
+    }
     fun show(p:Ui.Palette,tag:String) {
+        settings(p, tag)
         val a=Robolectric.buildActivity(MainActivity::class.java).get()
         MainActivity::class.java.getDeclaredField("palette").apply{isAccessible=true}.set(a,p)
         fun manager() {MainActivity::class.java.getDeclaredMethod("showStagingManager").apply{isAccessible=true}.invoke(a);idle()}

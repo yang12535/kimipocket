@@ -87,15 +87,20 @@ class EnvMigrationUiTest {
             assertTrue(activity.getPreferences(Context.MODE_PRIVATE).getString("seenVersion", null).isNullOrEmpty())
 
             val main = openSettings(activity)
-            assertTrue(texts(main).contains("环境迁移与备份"))
-            assertTrue(texts(main).any { it.contains("openssh") })
-            clickRow(main, "环境迁移与备份")
+            assertFalse(texts(main).contains("环境迁移与备份"))
+            assertTrue(texts(main).contains("有新的环境备份待查看"))
+            clickRow(main, "高级设置")
+            val advanced = ShadowDialog.getLatestDialog()
+            assertTrue(RuntimeEnvBackup.hasUnviewedBackup(activity))
+            assertTrue(texts(advanced).contains("待处理"))
+            assertTrue(texts(advanced).any { it.contains("openssh") })
+            clickRow(advanced, "环境迁移与备份")
 
             assertFalse("opening migration dialog must mark backup as viewed", RuntimeEnvBackup.hasUnviewedBackup(activity))
             assertTrue("archive must NOT be auto-deleted when viewed", s.archiveFile.isFile)
             val detail = ShadowDialog.getLatestDialog()
             val labels = texts(detail)
-            for (expected in listOf("环境迁移与备份", "复制迁移提示词", "查看提示词全文", "复制环境约定说明", "返回设置")) {
+            for (expected in listOf("环境迁移与备份", "复制迁移提示词", "查看提示词全文", "复制环境约定说明", "返回高级设置")) {
                 assertTrue("dialog must show '$expected'", labels.contains(expected))
             }
 
@@ -105,11 +110,15 @@ class EnvMigrationUiTest {
             assertTrue(clipText.contains(s.archiveFile.absolutePath))
             assertTrue(clipText.contains("openssh"))
             assertTrue(clipText.contains("严禁直接解压覆盖"))
-            detail.dismiss()
-
-            val main2 = openSettings(activity)
-            assertTrue(texts(main2).contains("环境迁移与备份"))
-            assertFalse(texts(main2).any { it.contains("OAuth") || it == "刷新页面" || it == "本机终端" })
+            clickRow(detail, "返回高级设置")
+            val advanced2 = ShadowDialog.getLatestDialog()
+            assertTrue(texts(advanced2).contains("环境迁移与备份"))
+            assertFalse(texts(advanced2).contains("待处理"))
+            clickRow(advanced2, "返回设置")
+            val main2 = ShadowDialog.getLatestDialog()
+            assertFalse(texts(main2).contains("有新的环境备份待查看"))
+            assertTrue(texts(main2).contains("检查更新"))
+            assertTrue(activity.getPreferences(Context.MODE_PRIVATE).getString("seenVersion", null).isNullOrEmpty())
             main2.dismiss()
         } finally {
             cleanBackups()
@@ -126,7 +135,7 @@ class EnvMigrationUiTest {
         try {
             val activity = controller.get()
             RuntimeEnvBackup.markLatestViewed(activity)
-            openSettings(activity)
+            clickRow(openSettings(activity), "高级设置")
             clickRow(ShadowDialog.getLatestDialog(), "环境迁移与备份")
             val detail = ShadowDialog.getLatestDialog()
             clickRow(detail, "查看提示词全文")

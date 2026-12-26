@@ -260,7 +260,8 @@ object Ui {
                     text = title
                     textSize = if (inCard) 15.5f else 16f
                     setTextColor(p.text)
-                    isSingleLine = true
+                    // 右侧状态徽标在小屏或大字号下会挤掉标题末尾，允许换行。
+                    if (inCard && trailingView != null) maxLines = 2 else isSingleLine = true
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 })
                 if (subtitle != null) addView(TextView(a).apply {
@@ -268,7 +269,10 @@ object Ui {
                     textSize = 12.5f
                     setTextColor(p.sub)
                     setPadding(0, a.dp(2), 0, 0)
-                    if (inCard) { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+                    if (inCard) {
+                        maxLines = if (trailingView != null) 4 else 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    }
                 })
             }
             addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
