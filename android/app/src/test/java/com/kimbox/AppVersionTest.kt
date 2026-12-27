@@ -51,6 +51,21 @@ class AppVersionTest {
         assertTrue(UpdatePolicy.isNewerVersion("v0.5.6", "0.5.5"))
     }
 
+    @Test fun ciBuildsFollowVersionCodeRatherThanCommitHash() {
+        val old = "0.6.0-ci-ffffeeeeaaaa+30"
+        val next = "0.6.0-ci-0123456789ab+31"
+        val published = listOf(
+            UpdatePolicy.Candidate(old, "", "", emptyList(), true),
+            UpdatePolicy.Candidate(next, "", "", emptyList(), true),
+        )
+        assertTrue(UpdatePolicy.isUpgradeAvailable(old, next, true))
+        assertFalse(UpdatePolicy.isUpgradeAvailable(next, old, true))
+        assertEquals(next, UpdatePolicy.selectBest(old, published)?.candidate?.version)
+        assertNull(UpdatePolicy.selectBest("0.6.0", published))
+        assertFalse(UpdatePolicy.isUpgradeAvailable(next, "0.6.0"))
+        assertTrue(UpdatePolicy.isUpgradeAvailable(next, "0.6.1"))
+    }
+
     @Test fun malformedVersionsNeverReportUpgrade() {
         for (bad in listOf("", "latest", "0.5.", "0.5.5-", "1.2.3-..", "0.5.5+")) {
             assertNull(bad, SemVersion.parse(bad))
