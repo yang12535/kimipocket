@@ -99,6 +99,8 @@ data class SemVersion(
 
 /** 更新通道与「是否可提示升级」的纯决策规则，防止跨通道降级或把旧版当新版推给用户。 */
 object UpdatePolicy {
+    private val ciVersion = Regex("^[vV]?\\d+\\.\\d+\\.\\d+-ci-[0-9a-f]{12}\\+([1-9]\\d*)$")
+
     data class Candidate(
         val version: String,
         val url: String,
@@ -117,7 +119,19 @@ object UpdatePolicy {
     fun isNewerVersion(latest: String, current: String): Boolean {
         val a = SemVersion.parse(latest) ?: return false
         val b = SemVersion.parse(current) ?: return false
-        return a > b
+        return compareVersions(latest, a, current, b) > 0
+    }
+
+    private fun compareVersions(aName: String, a: SemVersion, bName: String, b: SemVersion): Int {
+        if (a.channel == "ci" && b.channel == "ci" &&
+            a.major == b.major && a.minor == b.minor && a.patch == b.patch
+        ) {
+            // CI 的 SHA 用于定位源码。同一基线的更新顺序跟随 APK 的 versionCode。
+            val aCode = ciVersion.matchEntire(aName.trim())?.groupValues?.get(1)?.toLongOrNull()
+            val bCode = ciVersion.matchEntire(bName.trim())?.groupValues?.get(1)?.toLongOrNull()
+            if (aCode != null || bCode != null) return (aCode ?: 0L).compareTo(bCode ?: 0L)
+        }
+        return a.compareTo(b)
     }
 
     /**
@@ -131,7 +145,10 @@ object UpdatePolicy {
         // 正式用户只收 GitHub prerelease=false 且标签无预发布后缀的正式版；
         // 预发布用户可收正式版（GitHub prerelease=false 且无预发布后缀，如 spdev 晋升正式版），
         // 或同预发布通道的预发布标签候选；标签为正式版但 GitHub 勾选 prerelease 的候选无通道归属，不自动推给任何人。
-        if (!candidate.isPrerelease && !candidateGithubPrerelease) return true
+        if (!candidate.isPrerelease && !candidateGithubPrerelease) {
+            // CI 基于当前已发布版本构建。它的 versionCode 高于这个正式基线。
+            return current.channel != "ci" || candidate > current.copy(prerelease = emptyList())
+        }
         return current.isPrerelease && current.channel != null &&
             candidate.isPrerelease && current.channel == candidate.channel
     }
@@ -139,7 +156,8 @@ object UpdatePolicy {
     fun isUpgradeAvailable(currentVersion: String, candidateVersion: String, candidateGithubPrerelease: Boolean = false): Boolean {
         val cur = SemVersion.parse(currentVersion) ?: return false
         val cand = SemVersion.parse(candidateVersion) ?: return false
-        return channelMatches(cur, cand, candidateGithubPrerelease) && cand > cur
+        return channelMatches(cur, cand, candidateGithubPrerelease) &&
+            compareVersions(candidateVersion, cand, currentVersion, cur) > 0
     }
 
     /**
@@ -152,13 +170,14 @@ object UpdatePolicy {
         for (c in candidates) {
             val sv = SemVersion.parse(c.version) ?: continue
             if (!channelMatches(cur, sv, c.prerelease)) continue
-            if (best == null || sv > best.first) best = sv to c
+            if (best == null || compareVersions(c.version, sv, best.second.version, best.first) > 0) best = sv to c
         }
         val (bestVer, bestCand) = best ?: return null
+        val order = compareVersions(bestCand.version, bestVer, currentVersion, cur)
         return Selection(
             candidate = bestCand,
-            isUpgrade = bestVer > cur,
-            isCurrentAheadOfOnline = cur > bestVer,
+            isUpgrade = order > 0,
+            isCurrentAheadOfOnline = order < 0,
         )
     }
 }
