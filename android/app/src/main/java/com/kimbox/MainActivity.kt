@@ -73,7 +73,7 @@ class MainActivity : Activity() {
 
         /**
          * 找到网页里打开着的弹层就关掉它：Esc、弹层外按下、点 body 三种常见关闭方式都发一遍，
-         * 返回弹层的简短描述（写日志用）；没有弹层返回空串
+         * 本地和 RC 共用：没有弹层时先收起会话标签面板，返回空串才回退 WebView 历史。
          */
         internal const val CLOSE_WEB_OVERLAY_JS = """
             (function(){
@@ -84,7 +84,22 @@ class MainActivity : Activity() {
                 var r = els[i].getBoundingClientRect();
                 if (r.width > 0 && r.height > 0) { open = els[i]; break; }
               }
-              if (!open) return '';
+              if (!open) {
+                // 会话面板不进 history。走网页的 hidePanel，保留标签并更新会话的可见状态。
+                var bar = document.querySelector('aside.global-preview.mobile.open > .pt-shell > .panel-tab-bar');
+                if (!bar || bar.closest('[inert],[aria-hidden="true"]')) return '';
+                // 旧版远端 KCC 的收起按钮在标签栏尾部。不要点关闭标签或退出会话的按钮。
+                var back = bar.querySelector(':scope > button.ptb-back') ||
+                           bar.querySelector(':scope > .ptb-tail > button.ptb-hide');
+                if (!back || back.disabled) return '';
+                var box = back.getBoundingClientRect();
+                var x = box.left + box.width / 2, y = box.top + box.height / 2;
+                var viewport = document.documentElement;
+                if (!box.width || !box.height || x < 0 || y < 0 || x >= viewport.clientWidth ||
+                    y >= viewport.clientHeight || !back.contains(document.elementFromPoint(x, y))) return '';
+                back.click();
+                return 'session-panel';
+              }
               var desc = open.tagName.toLowerCase() + '[' + (open.getAttribute('role') || '') + '] ' + String(open.className).slice(0, 60);
               var ev = {key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true};
               var t = document.activeElement && open.contains(document.activeElement) ? document.activeElement : open;
