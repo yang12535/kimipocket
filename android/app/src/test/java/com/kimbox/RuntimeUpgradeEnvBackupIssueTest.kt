@@ -141,6 +141,31 @@ class RuntimeUpgradeEnvBackupIssueTest {
         return out
     }
 
+    private fun readV8Agents(): ByteArray = Base64.getDecoder().decode(
+        javaClass.getResource("/com/kimbox/seed-v8-AGENTS.md.b64")!!.readText().trim()
+    )
+
+    private fun markerCount(bytes: ByteArray): Int {
+        val text = String(bytes)
+        val marker = "<!-- kimipocket-home-env-rule-v1 -->"
+        var count = 0
+        var start = 0
+        while (true) {
+            val index = text.indexOf(marker, start)
+            if (index < 0) return count
+            count++
+            start = index + marker.length
+        }
+    }
+
+    private fun assertHomeRuleContent(bytes: ByteArray) {
+        val text = String(bytes)
+        assertTrue(text.contains("`cwd` 指向当前工作区"))
+        assertTrue(text.contains("`${'$'}HOME/usr`"))
+        assertTrue(text.contains("`${'$'}HOME/path.json`"))
+        assertTrue(text.contains("source \"${'$'}HOME/.kimi-code/work-env.sh\""))
+    }
+
     @Test
     fun runtimeUpgradeCreatesDeltaBackupAndLightsDotAfterOldUsrReset() {
         val usr = seedOldUsr(fromVersion = 9, extraPkgs = true)
@@ -293,9 +318,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
 
     @Test
     fun knownOfficialV8AgentsHashIsRecognizedAndUpgradedToNewSeed() {
-        val v8Bytes = Base64.getDecoder().decode(
-            javaClass.getResource("/com/kimbox/seed-v8-AGENTS.md.b64")!!.readText().trim()
-        )
+        val v8Bytes = readV8Agents()
         assertEquals(
             "d31583448ddf5ddd0a5d97fa877979defec171d2c237f85868f83a9c522b80e2",
             sha256Hex(v8Bytes),
@@ -311,9 +334,161 @@ class RuntimeUpgradeEnvBackupIssueTest {
         RuntimeInstaller.ensureAgentsMd(ctx)
 
         val repoStaging = File(System.getProperty("kimipocket.stagingHomeDir")!!)
-        assertArrayEquals(File(repoStaging, ".kimi-code/AGENTS.md").readBytes(), File(seedDir, "AGENTS.md").readBytes())
+        val upgraded = File(seedDir, "AGENTS.md").readBytes()
+        assertArrayEquals(File(repoStaging, ".kimi-code/AGENTS.md").readBytes(), upgraded)
+        assertEquals("原厂新版已有完整 HOME 规则，不能再追加短块", 0, markerCount(upgraded))
         assertEquals("官方 v8 AGENTS.md 哈希在 KNOWN_SEED_HASHES 中，必须自动升级为新种子", 10, File(seedDir, ".seed_version").readText().trim().toInt())
         assertEquals("用户改过的 work-env.sh 绝不覆盖", customWorkEnv, File(seedDir, "work-env.sh").readText())
         assertTrue(File(seedDir, "work-env.sh.seedhash").isFile)
+    }
+
+    @Test
+    fun customizedLegacyAgentsKeepsEveryOriginalByteAndAppendsOnlyOnceAcrossRestarts() {
+        val seedDir = File(ctx.filesDir, "home/.kimi-code")
+        seedDir.mkdirs()
+        val original = readV8Agents() + "\n用户自己的规则（文件末尾没有换行）".toByteArray()
+        val agents = File(seedDir, "AGENTS.md").apply { writeBytes(original) }
+        File(seedDir, ".seed_version").writeText("10\n")
+        File(ctx.filesDir, "home/.home_ready").writeText("1\n")
+
+        RuntimeInstaller.ensureHome(ctx)
+
+        val migrated = agents.readBytes()
+        assertArrayEquals(original, migrated.copyOfRange(0, original.size))
+        assertEquals(1, markerCount(migrated))
+        assertHomeRuleContent(migrated)
+
+        RuntimeInstaller.ensureHome(ctx)
+        RuntimeInstaller.ensureHome(ctx)
+        assertArrayEquals("重复启动必须保持完全相同的文件字节", migrated, agents.readBytes())
+        assertEquals(1, markerCount(agents.readBytes()))
+    }
+
+    @Test
+    fun knownOfficialLegacyAgentsIsProtectedBeforeExistingSeedUpgrade() {
+        val seedDir = File(ctx.filesDir, "home/.kimi-code")
+        seedDir.mkdirs()
+        val original = readV8Agents()
+        val agents = File(seedDir, "AGENTS.md").apply { writeBytes(original) }
+        File(seedDir, ".seed_version").writeText("8\n")
+        File(ctx.filesDir, "home/.home_ready").writeText("1\n")
+
+        RuntimeInstaller.ensureHome(ctx)
+
+        val migrated = agents.readBytes()
+        assertArrayEquals("旧官方原文必须先追加保护，不能被种子覆盖", original, migrated.copyOfRange(0, original.size))
+        assertEquals(1, markerCount(migrated))
+        assertHomeRuleContent(migrated)
+        assertEquals("10\n", File(seedDir, ".seed_version").readText())
+    }
+
+    @Test
+    fun factoryHomeRulesFromV055AndV060AreNotDuplicated() {
+        val current = File(
+            System.getProperty("kimipocket.stagingHomeDir")!!,
+            ".kimi-code/AGENTS.md",
+        ).readText()
+        val v055 = current
+            .replace(
+                "并在「设置」悬浮钮、「高级设置」和「环境迁移与备份」亮小红点提示",
+                "并在「设置」悬浮钮和「维护 → 环境迁移与备份」亮小红点提示",
+            )
+            .replace("设置 → 高级设置 → 重启引擎", "设置 → 维护 → 重启引擎")
+            .toByteArray()
+        assertEquals(
+            "3b181893eff4e4f8baba4cf2c27c66f0f8969dc37a8d74307cac71321aa6b7dc",
+            sha256Hex(v055),
+        )
+
+        for (official in listOf(v055, current.toByteArray())) {
+            val agents = File(ctx.filesDir, "home/.kimi-code/AGENTS.md")
+            agents.parentFile!!.mkdirs()
+            agents.writeBytes(official)
+            RuntimeInstaller.ensureHomeEnvRule(ctx)
+            assertArrayEquals(official, agents.readBytes())
+            assertEquals(0, markerCount(agents.readBytes()))
+        }
+    }
+
+    @Test
+    fun freshInstallUsesCompleteFactoryHomeRuleWithoutMigrationBlock() {
+        RuntimeInstaller.ensureHome(ctx)
+
+        val agents = File(ctx.filesDir, "home/.kimi-code/AGENTS.md").readBytes()
+        val factory = File(
+            System.getProperty("kimipocket.stagingHomeDir")!!,
+            ".kimi-code/AGENTS.md",
+        ).readBytes()
+        assertArrayEquals(factory, agents)
+        assertEquals(0, markerCount(agents))
+        assertEquals("10\n", File(ctx.filesDir, "home/.kimi-code/.seed_version").readText())
+    }
+
+    @Test
+    fun failedHomeRuleReplacementPreservesOriginalAndCanRetry() {
+        val seedDir = File(ctx.filesDir, "home/.kimi-code")
+        seedDir.mkdirs()
+        val original = readV8Agents()
+        val agents = File(seedDir, "AGENTS.md").apply { writeBytes(original) }
+        File(seedDir, ".seed_version").writeText("8\n")
+        File(ctx.filesDir, "home/.home_ready").writeText("1\n")
+
+        val error = runCatching {
+            RuntimeInstaller.ensureHome(ctx) { _, _ -> false }
+        }.exceptionOrNull()
+
+        assertNull("追加失败不能阻断 ensureHome", error)
+        assertArrayEquals(original, agents.readBytes())
+        assertEquals(0, markerCount(agents.readBytes()))
+        assertEquals("失败本轮必须暂停种子覆盖", "8\n", File(seedDir, ".seed_version").readText())
+
+        RuntimeInstaller.ensureHome(ctx)
+        val retried = agents.readBytes()
+        assertArrayEquals(original, retried.copyOfRange(0, original.size))
+        assertEquals(1, markerCount(retried))
+        RuntimeInstaller.ensureHome(ctx)
+        assertArrayEquals(retried, agents.readBytes())
+    }
+
+    @Test
+    fun userEditDuringTemporaryWriteIsPreservedAndRetried() {
+        val agents = File(ctx.filesDir, "home/.kimi-code/AGENTS.md")
+        agents.parentFile!!.mkdirs()
+        val original = readV8Agents()
+        agents.writeBytes(original)
+        val edited = original + "\n临时写入期间的用户编辑".toByteArray()
+
+        val error = runCatching {
+            RuntimeInstaller.ensureHomeEnvRule(
+                ctx,
+                afterTemporaryWriteForTest = { agents.writeBytes(edited) },
+            )
+        }.exceptionOrNull()
+
+        assertTrue(error is IOException)
+        assertTrue(error!!.message!!.contains("已变化"))
+        assertArrayEquals(edited, agents.readBytes())
+        RuntimeInstaller.ensureHomeEnvRule(ctx)
+        val retried = agents.readBytes()
+        assertArrayEquals(edited, retried.copyOfRange(0, edited.size))
+        assertEquals(1, markerCount(retried))
+    }
+
+    @Test
+    fun symbolicLinkAgentsIsIgnoredWithoutReplacingLinkOrTarget() {
+        val seedDir = File(ctx.filesDir, "home/.kimi-code")
+        seedDir.mkdirs()
+        val outside = File(ctx.filesDir, "outside-AGENTS.md").apply { writeBytes(readV8Agents()) }
+        val original = outside.readBytes()
+        val agents = File(seedDir, "AGENTS.md")
+        java.nio.file.Files.createSymbolicLink(agents.toPath(), outside.toPath())
+        File(seedDir, ".seed_version").writeText("8\n")
+        File(ctx.filesDir, "home/.home_ready").writeText("1\n")
+
+        RuntimeInstaller.ensureHome(ctx)
+
+        assertTrue(java.nio.file.Files.isSymbolicLink(agents.toPath()))
+        assertArrayEquals(original, outside.readBytes())
+        assertEquals("8\n", File(seedDir, ".seed_version").readText())
     }
 }

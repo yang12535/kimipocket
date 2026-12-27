@@ -26,6 +26,22 @@ object RuntimeInstaller {
     // .seedhash 文件仅作诊断参考，不作为覆盖授权依据。
     private const val SEED_VERSION = 10
 
+    private const val HOME_ENV_RULE_MARKER = "<!-- kimipocket-home-env-rule-v1 -->"
+    private val FACTORY_HOME_ENV_RULE_ANCHORS = listOf(
+        "### 安装环境（持久保留约定）",
+        "`${'$'}HOME/usr/`",
+        "`${'$'}HOME/path.json`",
+        "`${'$'}HOME/.kimi-code/work-env.sh`",
+    )
+    private val HOME_ENV_RULE_BLOCK = """
+        $HOME_ENV_RULE_MARKER
+        ### HOME 环境规则
+        - `cwd` 指向当前工作区，`${'$'}HOME` 指向 App 私有 HOME，两者分别使用。
+        - 需要跨会话和运行时升级保留的工具、脚本与依赖统一安装到 `${'$'}HOME/usr`。
+        - 新路径先读取并合并进 `${'$'}HOME/path.json` 的 `PATH` / `LD_LIBRARY_PATH` 数组，保留并去重已有条目。
+        - Bash 命令开头执行 `source "${'$'}HOME/.kimi-code/work-env.sh"` 加载官方环境；持久加载按该脚本说明配置 `.bash_profile` 并重启引擎。
+    """.trimIndent()
+
     /**
      * 已知官方种子哈希表：path → 该文件在所有历史发布版中的 SHA-256 集合。
      * 覆盖决策的唯一依据——磁盘上的文件哈希在此集合中 → 说明是未被修改的官方种子，可安全覆盖；
@@ -363,17 +379,26 @@ object RuntimeInstaller {
     }
 
     /** 初始配置只在缺失时写入，避免升级覆盖设备上已登录的状态 */
-    @Synchronized
     fun ensureHome(ctx: Context) {
+        ensureHome(ctx, null)
+    }
+
+    @Synchronized
+    internal fun ensureHome(
+        ctx: Context,
+        homeEnvReplaceForTest: ((temporary: File, target: File) -> Boolean)?,
+    ) {
         val home = File(ctx.filesDir, "home")
         val ready = File(home, ".home_ready")
         if (ready.exists()) {
+            if (!tryEnsureHomeEnvRule(ctx, homeEnvReplaceForTest)) return
             ensureAgentsMd(ctx)
             return
         }
         // 兼容旧版/异常状态：.kimi-code 目录在就说明初始化过，只补 marker 和缺失的注入文件，
         // 绝不整包覆盖（agent 可能删过个别文件如 config.toml，覆盖会把用户定制重置回出厂）
         if (File(home, ".kimi-code").isDirectory) {
+            if (!tryEnsureHomeEnvRule(ctx, homeEnvReplaceForTest)) return
             home.mkdirs()
             ready.writeText("1\n")
             ensureAgentsMd(ctx)
@@ -385,6 +410,72 @@ object RuntimeInstaller {
         // 首次解压后立即登记种子哈希和版本：此时文件确定是官方种子，
         // 避免后续 SEED_VERSION 变化时因缺哈希而无法识别官方文件
         registerSeedHashes(ctx)
+        tryEnsureHomeEnvRule(ctx, homeEnvReplaceForTest)
+    }
+
+    /** 追加失败不阻断启动，也暂停本轮种子覆盖，防止已知官方旧哈希随后被替换。 */
+    private fun tryEnsureHomeEnvRule(
+        ctx: Context,
+        replaceForTest: ((temporary: File, target: File) -> Boolean)?,
+    ): Boolean {
+        val target = File(ctx.filesDir, "home/.kimi-code/AGENTS.md")
+        if (java.nio.file.Files.isSymbolicLink(target.toPath())) {
+            android.util.Log.w("kimbox", "AGENTS.md is a symbolic link; HOME rule migration and seed update skipped")
+            return false
+        }
+        return try {
+            ensureHomeEnvRule(ctx, replaceForTest)
+            true
+        } catch (t: Exception) {
+            android.util.Log.w("kimbox", "HOME rule append failed; original AGENTS.md retained for next launch retry", t)
+            false
+        }
+    }
+
+    /**
+     * KimiPocket 1.1 独立迁移：只给缺少完整原厂 HOME 规则的旧 AGENTS.md 追加一次短块。
+     * 原文逐字节保留；同目录临时文件写完并同步后才替换，失败时原路径内容不变，下次启动可重试。
+     */
+    @Synchronized
+    internal fun ensureHomeEnvRule(
+        ctx: Context,
+        replaceForTest: ((temporary: File, target: File) -> Boolean)? = null,
+        afterTemporaryWriteForTest: (() -> Unit)? = null,
+    ) {
+        val target = File(ctx.filesDir, "home/.kimi-code/AGENTS.md")
+        if (java.nio.file.Files.isSymbolicLink(target.toPath())) return
+        if (!target.isFile) return
+        val original = target.readBytes()
+        val text = String(original, Charsets.UTF_8)
+        if (text.contains(HOME_ENV_RULE_MARKER) ||
+            FACTORY_HOME_ENV_RULE_ANCHORS.all(text::contains)
+        ) return
+
+        val separator = when {
+            original.isEmpty() -> ""
+            original.last() == '\n'.code.toByte() -> "\n"
+            else -> "\n\n"
+        }
+        val updated = original + separator.toByteArray(Charsets.UTF_8) +
+            HOME_ENV_RULE_BLOCK.toByteArray(Charsets.UTF_8) + "\n".toByteArray()
+        val temporary = File.createTempFile(".${target.name}.home-env-", ".tmp", target.parentFile)
+        try {
+            FileOutputStream(temporary).use { output ->
+                output.write(updated)
+                output.fd.sync()
+            }
+            afterTemporaryWriteForTest?.invoke()
+            if (java.nio.file.Files.isSymbolicLink(target.toPath()) ||
+                !target.isFile || !target.readBytes().contentEquals(original)
+            ) {
+                throw IOException("AGENTS.md 在 HOME 环境规则写入期间已变化，本次未替换")
+            }
+            val replaced = replaceForTest?.invoke(temporary, target) ?: temporary.renameTo(target)
+            if (!replaced) throw IOException("HOME 环境规则写入失败，原 AGENTS.md 未改动")
+            android.util.Log.i("kimbox", "appended KimiPocket 1.1 HOME environment rule to AGENTS.md")
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
     }
 
     /**
