@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>口袋Kimi (kimipocket)：把 Kimi Code 封进单个 Android APK</title>
+  <meta name="description" content="口袋Kimi (kimipocket) 把 Kimi Code、运行时与记忆模块封进单个 Android APK。支持 Android 8.0+、arm64 设备，提供正式版 APK 下载、功能介绍、界面截图与快速开始。">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#131418">
+  <link rel="canonical" href="https://yang12535.github.io/kimipocket/">
+
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="口袋Kimi (kimipocket)">
+  <meta property="og:title" content="口袋Kimi (kimipocket)：把 Kimi Code 封进单个 Android APK">
+  <meta property="og:description" content="安装、打开、就能用：内置运行时与记忆模块的 Android 端 Kimi Code 一体包，支持文件中转站、远程控制与本机终端。">
+  <meta property="og:url" content="https://yang12535.github.io/kimipocket/">
+  <meta property="og:image" content="https://yang12535.github.io/kimipocket/assets/og-cover.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="口袋Kimi 深色主题封面：把 Kimi Code 封进单个 Android APK，附会话首页截图">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="口袋Kimi (kimipocket)：把 Kimi Code 封进单个 Android APK">
+  <meta name="twitter:description" content="内置运行时与记忆模块的 Android 端 Kimi Code 一体包，单 APK 侧载安装。">
+  <meta name="twitter:image" content="https://yang12535.github.io/kimipocket/assets/og-cover.jpg">
+
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./main.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">跳到正文</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./" aria-label="口袋Kimi 首页">
+        <svg class="brand-icon" viewBox="14 14 80 80" width="26" height="26" aria-hidden="true" focusable="false">
+          <path fill="#1B6EF3" d="M26,14 h56 a12,12 0 0 1 12,12 v56 a12,12 0 0 1 -12,12 h-56 a12,12 0 0 1 -12,-12 v-56 a12,12 0 0 1 12,-12 z"/>
+          <path fill="#FFFFFF" d="M38,30 h7 v19 l15,-19 h9 l-17,19 l18,33 h-9 l-13,-25 l-3,3 v22 h-7 z"/>
+        </svg>
+        <span class="brand-name">口袋Kimi</span>
+      </a>
+      <nav class="site-nav" aria-label="页面导航">
+        <ul class="nav-list">
+          <li><a class="nav-link nav-mobile-keep" href="#features">特性</a></li>
+          <li class="nav-wide"><a class="nav-link" href="#install">安装要求</a></li>
+          <li class="nav-wide"><a class="nav-link" href="#quickstart">快速开始</a></li>
+          <li class="nav-wide"><a class="nav-link" href="#changelog">更新日志</a></li>
+          <li class="nav-wide"><a class="nav-link" href="#security">安全与网络</a></li>
+          <li class="nav-wide"><a class="nav-link" href="#docs">文档</a></li>
+        </ul>
+        <a class="btn btn-primary btn-nav" href="https://github.com/yang12535/kimipocket/releases/latest/download/kimipocket.apk">下载 APK</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div class="container">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <h1 id="hero-title">口袋Kimi</h1>
+          <p class="hero-lead">把 Kimi Code 封进单个 Android APK：<span class="nowrap">安装</span> → <span class="nowrap">打开</span> → 用，面向零折腾用户。</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-hero" href="https://github.com/yang12535/kimipocket/releases/latest/download/kimipocket.apk">
+              <svg class="btn-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></svg>
+              <span>下载正式版 APK</span>
+            </a>
+            <a class="btn btn-secondary btn-hero" href="https://github.com/yang12535/kimipocket/releases">Releases 全部版本</a>
+          </div>
+          <p class="hero-note">始终指向最新正式版，不推 spdev 预发布包；发布说明附 SHA-256 校验值。</p>
+          <ul class="hero-tags" aria-label="主要能力">
+            <li>内置运行时</li>
+            <li>文件中转站</li>
+            <li>远程控制</li>
+            <li>本机终端</li>
+          </ul>
+        </div>
+
+        <div class="hero-shots">
+          <ul class="shots-gallery" aria-label="产品截图">
+            <li class="shot-item">
+              <figure class="shot-figure">
+                <a class="shot-link" href="./assets/screenshot-home-1080.webp" target="_blank" rel="noopener" data-lightbox data-caption="会话首页：Kimi Code 对话界面与右侧悬浮设置按钮">
+                  <img src="./assets/screenshot-home-540.webp"
+                       srcset="./assets/screenshot-home-540.webp 540w, ./assets/screenshot-home-720.webp 720w, ./assets/screenshot-home-1080.webp 1080w"
+                       sizes="(max-width: 1023px) 29vw, 176px"
+                       width="1080" height="2400" fetchpriority="high" decoding="async"
+                       alt="口袋Kimi 会话首页截图：暗色界面显示 KIMI Code 标题、workspace 选择器、消息输入框与右侧悬浮齿轮按钮">
+                </a>
+                <figcaption class="shot-label">会话首页</figcaption>
+              </figure>
+            </li>
+            <li class="shot-item">
+              <figure class="shot-figure">
+                <a class="shot-link" href="./assets/screenshot-settings-1080.webp" target="_blank" rel="noopener" data-lightbox data-caption="原生设置面板：终端、远程控制与存储入口（早期版本截图）">
+                  <img src="./assets/screenshot-settings-540.webp"
+                       srcset="./assets/screenshot-settings-540.webp 540w, ./assets/screenshot-settings-720.webp 720w, ./assets/screenshot-settings-1080.webp 1080w"
+                       sizes="(max-width: 1023px) 29vw, 176px"
+                       width="1080" height="2400" decoding="async"
+                       alt="口袋Kimi 设置面板截图：原生底部弹层展示本机终端、远程控制、导出文件、任务完成通知与手机存储入口">
+                </a>
+                <figcaption class="shot-label">原生设置</figcaption>
+              </figure>
+            </li>
+            <li class="shot-item">
+              <figure class="shot-figure">
+                <a class="shot-link" href="./assets/screenshot-remote-1080.webp" target="_blank" rel="noopener" data-lightbox data-caption="远程控制面板：本机被控开关与同账号设备列表（需会员资格）">
+                  <img src="./assets/screenshot-remote-540.webp"
+                       srcset="./assets/screenshot-remote-540.webp 540w, ./assets/screenshot-remote-720.webp 720w, ./assets/screenshot-remote-1080.webp 1080w"
+                       sizes="(max-width: 1023px) 29vw, 176px"
+                       width="1080" height="2400" decoding="async"
+                       alt="口袋Kimi 远程控制面板截图：本机远程控制开关与下方同账号设备的在线、离线状态列表">
+                </a>
+                <figcaption class="shot-label">远程控制</figcaption>
+              </figure>
+            </li>
+          </ul>
+          <p class="shot-hint">点图放大查看，界面以实际安装版本为准</p>
+        </div>
+      </section>
+
+      <section id="features" class="section" aria-labelledby="features-title">
+        <h2 id="features-title">核心特性</h2>
+        <ul class="feature-grid" role="list">
+          <li class="feature-card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+            </span>
+            <h3 class="feature-title">单个 APK 全内置</h3>
+            <p class="feature-desc">运行时、初始配置和记忆模块全部内置，不依赖 Termux。</p>
+          </li>
+          <li class="feature-card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 17l6-5-6-5M12 19h8"/></svg>
+            </span>
+            <h3 class="feature-title">本机执行与包管理</h3>
+            <p class="feature-desc">Agent 与工作目录留在手机本地，内置 <code>apt/dpkg</code>（清华源），可用 <code>pkg install</code> 装软件。</p>
+          </li>
+          <li class="feature-card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 4h14v16l-7-4-7 4V4z"/></svg>
+            </span>
+            <h3 class="feature-title">跨会话记忆</h3>
+            <p class="feature-desc">内置 <code>~/memory</code> 本地记忆库，换个对话也能记住之前的偏好与进度。</p>
+          </li>
+          <li class="feature-card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 8h4l2-2h4l2 2h4v11H4V8z"/><circle cx="12" cy="13" r="3.2"/></svg>
+            </span>
+            <h3 class="feature-title">文件中转站与拍照</h3>
+            <p class="feature-desc">微信、相册文件先暂存再选用，可直接调用系统相机拍照。</p>
+          </li>
+          <li class="feature-card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 9h16l-3-3M20 15H4l3 3"/></svg>
+            </span>
+            <h3 class="feature-title">远程控制（RC）</h3>
+            <p class="feature-desc">可控制本机或同账号设备，远程也能调用相机（需会员）。</p>
+          </li>
+          <li class="feature-card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M6 16v-5a6 6 0 0112 0v5l2 2H4l2-2zM10 20a2 2 0 004 0"/></svg>
+            </span>
+            <h3 class="feature-title">后台完成通知</h3>
+            <p class="feature-desc">退到后台跑任务，完成后发系统通知，点一下回到对应会话。</p>
+          </li>
+        </ul>
+        <p class="feature-foot">自带运行库损坏自愈与同签名覆盖升级：运行时异常重建时保留登录态与记忆库。</p>
+      </section>
+
+      <section id="install" class="section" aria-labelledby="install-title">
+        <h2 id="install-title">安装要求</h2>
+        <ul class="req-grid" role="list">
+          <li class="req-item">
+            <strong class="req-val">Android 8.0+</strong>
+            <span class="req-label">最低系统版本</span>
+          </li>
+          <li class="req-item">
+            <strong class="req-val">arm64</strong>
+            <span class="req-label">64 位 ARM 架构</span>
+          </li>
+          <li class="req-item">
+            <strong class="req-val">≥ 700 MiB</strong>
+            <span class="req-label">部署剩余空间</span>
+          </li>
+          <li class="req-item">
+            <strong class="req-val">允许侧载</strong>
+            <span class="req-label">需允许未知来源</span>
+          </li>
+        </ul>
+        <div class="req-notes">
+          <p>内置远程控制页需 Android 9+；Android 8 回退外部浏览器（外部页无 App 内中转站入口）。</p>
+          <p>v0.2.0 起同签名覆盖升级保留数据；v0.1.x 旧签名版本需先备份再卸载重装。</p>
+        </div>
+      </section>
+
+      <section id="quickstart" class="section" aria-labelledby="quickstart-title">
+        <h2 id="quickstart-title">快速开始</h2>
+        <ol class="steps-list">
+          <li class="step-item">
+            <p class="step-title">下载</p>
+            <p class="step-desc"><a class="link" href="https://github.com/yang12535/kimipocket/releases/latest/download/kimipocket.apk"><code>kimipocket.apk</code></a></p>
+          </li>
+          <li class="step-item">
+            <p class="step-title">安装</p>
+            <p class="step-desc">按系统提示允许来源并安装</p>
+          </li>
+          <li class="step-item">
+            <p class="step-title">部署</p>
+            <p class="step-desc">首次打开自动部署运行时</p>
+          </li>
+          <li class="step-item">
+            <p class="step-title">登录</p>
+            <p class="step-desc">任意设备浏览器输入设备码</p>
+          </li>
+          <li class="step-item">
+            <p class="step-title">使用</p>
+            <p class="step-desc">直接对话，悬浮钮打开设置</p>
+          </li>
+        </ol>
+
+        <div class="share-block">
+          <div class="share-copy">
+            <h3 class="share-title">微信聊天记录与文件中转站</h3>
+            <p class="share-text">微信多选消息点「邮件发送」分享到口袋Kimi，再回本机或远程对话的「文件中转站」勾选上传（不自动发送）。</p>
+            <p class="share-links">
+              <a class="link" href="https://github.com/yang12535/kimipocket/blob/master/docs/usage.md">使用文档</a>
+              <a class="link" href="./assets/wechat-share-guide-2400.webp" target="_blank" rel="noopener">查看高清原图</a>
+            </p>
+          </div>
+          <figure class="share-figure">
+            <a class="share-link" href="./assets/wechat-share-guide-2400.webp" target="_blank" rel="noopener" data-lightbox data-wide="true" data-caption="微信聊天记录分享到口袋Kimi：5 步流程图（演示在远程控制会话中选用文件中转站）">
+              <img src="./assets/wechat-share-guide-1200.webp"
+                   srcset="./assets/wechat-share-guide-1200.webp 1200w, ./assets/wechat-share-guide-1800.webp 1800w, ./assets/wechat-share-guide-2400.webp 2400w"
+                   sizes="(max-width: 639px) calc(100vw - 66px), (max-width: 959px) calc(100vw - 110px), (max-width: 1119px) calc(65.52vw - 90.42px), 644px"
+                   width="3727" height="1852" loading="lazy" decoding="async"
+                   alt="微信聊天记录分享到口袋Kimi 的 5 步流程图：1 选中微信消息点信封；2 分享到口袋Kimi；3 选中在线 Linux 设备；4 打开上传文件菜单；5 进入文件中转站">
+            </a>
+            <figcaption class="share-caption">5 步导入示意（图中演示远程控制场景，界面以实际版本为准）</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="changelog" class="section" aria-labelledby="changelog-title">
+        <h2 id="changelog-title">更新日志</h2>
+        <p class="changelog-sub">正式版更新记录（不含 spdev 与 CI 开发构建），点任意版本展开查看。</p>
+        <div class="changelog-list">
+          <details class="release-item" open>
+            <summary class="release-summary">
+              <span class="release-headline">
+                <strong class="release-ver">v0.6.0</strong>
+                <span class="release-badge">最新正式版</span>
+              </span>
+              <span class="release-topic">中转站、微信导入与任务通知</span>
+              <span class="release-side">
+                <time class="release-date" datetime="2026-12-26">2026-12-26</time>
+                <svg class="release-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <div class="release-body">
+              <ul class="release-highlights" role="list">
+                <li>新增文件中转站：相册或外部分享先存本机，挑选后再上传给模型</li>
+                <li>支持导入微信聊天记录：多选「邮件发送」分享，核对后可打包 ZIP 分析</li>
+                <li>新增后台任务完成系统通知，点一下跳回会话，前台使用不打扰</li>
+                <li>内置 Kimi Code 升级至 2.11.0，远程控制设备切换与链接打开更顺畅</li>
+                <li>改进登录续期与输入法光标移动，默认工作区自动信任可在高级设置关闭</li>
+                <li>设置首页重新归类：本机终端与刷新页面移入「工具」</li>
+              </ul>
+              <ul class="release-notes" role="list">
+                <li>请直接覆盖安装，不要卸载或清除数据，登录态与记忆库才能保留</li>
+                <li>运行时自动备份不含全部二进制，<code>pkg install</code> 自装工具可能要重装</li>
+              </ul>
+              <p class="release-link-row"><a class="link" href="https://github.com/yang12535/kimipocket/releases/tag/v0.6.0">查看该版本完整发布说明</a></p>
+            </div>
+          </details>
+
+          <details class="release-item">
+            <summary class="release-summary">
+              <span class="release-headline">
+                <strong class="release-ver">v0.5.1</strong>
+              </span>
+              <span class="release-topic">修复旧环境清理失败导致无法启动</span>
+              <span class="release-side">
+                <time class="release-date" datetime="2026-12-03">2026-12-03</time>
+                <svg class="release-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <div class="release-body">
+              <ul class="release-highlights" role="list">
+                <li>修复 root 改动运行环境后，覆盖安装反复提示旧环境清理不完整、无法启动</li>
+                <li>旧环境先移入缓存再部署，清理不跟随软链接，避免误删工作区与日志</li>
+                <li>内置 Kimi Code 2.8.1，已正常运行上一版的设备不会重复解压环境</li>
+              </ul>
+              <ul class="release-notes" role="list">
+                <li>被 v0.5.0 卡住的设备直接覆盖安装本版即可恢复，不要清除应用数据</li>
+                <li>版本号从 0.3.0 跳到 0.5.1：v0.5.0 有缺陷未作正式版推送，本版已修复</li>
+              </ul>
+              <p class="release-link-row"><a class="link" href="https://github.com/yang12535/kimipocket/releases/tag/v0.5.1">查看该版本完整发布说明</a></p>
+            </div>
+          </details>
+
+          <details class="release-item">
+            <summary class="release-summary">
+              <span class="release-headline">
+                <strong class="release-ver">v0.3.0</strong>
+              </span>
+              <span class="release-topic">悬浮按钮新界面、引擎升级与模型自定义</span>
+              <span class="release-side">
+                <time class="release-date" datetime="2026-10-31">2026-10-31</time>
+                <svg class="release-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <div class="release-body">
+              <ul class="release-highlights" role="list">
+                <li>去掉顶部标题栏：右侧悬浮钮单击开设置、长按换明暗、可拖到屏幕两边</li>
+                <li>内置引擎从 0.39.1 升级到 2.4.1，首启自动重装环境且保留登录与会话</li>
+                <li>新增「供应商与模型」：拉取上游模型列表，单独设置思考与上下文参数</li>
+                <li>默认思考档位改为 max；外观默认跟随系统，也可在设置固定明暗</li>
+                <li>记忆读写全程静默不再弹窗确认；返回键优先关闭网页里的菜单弹窗</li>
+                <li>修复部分系统包装不上、窗口较矮时设置按钮被挤出屏幕等问题</li>
+              </ul>
+              <ul class="release-notes" role="list">
+                <li>从 0.2.x 覆盖安装即可（签名不变），切勿先卸载，否则清空登录态与会话</li>
+                <li>本版装上后无法直接降级回 0.2.x，降级只能卸载重装</li>
+              </ul>
+              <p class="release-link-row"><a class="link" href="https://github.com/yang12535/kimipocket/releases/tag/v0.3.0">查看该版本完整发布说明</a></p>
+            </div>
+          </details>
+
+          <details class="release-item">
+            <summary class="release-summary">
+              <span class="release-headline">
+                <strong class="release-ver">v0.2.4</strong>
+              </span>
+              <span class="release-topic">公共目录读写与一键刷新</span>
+              <span class="release-side">
+                <time class="release-date" datetime="2026-09-07">2026-09-07</time>
+                <svg class="release-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <div class="release-body">
+              <ul class="release-highlights" role="list">
+                <li>Android 11+ 存储权限改走「所有文件访问」，授权后可读写公共目录与跨应用文件</li>
+                <li>新增「刷新页面」：页面卡在请求中或断连时点一下即可重载，不用杀进程</li>
+                <li>种子升级自动识别并保留你改过的自定义配置与 AGENTS.md</li>
+                <li>修复共享库被误判损坏、导致反复重新解压运行时的问题</li>
+              </ul>
+              <p class="release-link-row"><a class="link" href="https://github.com/yang12535/kimipocket/releases/tag/v0.2.4">查看该版本完整发布说明</a></p>
+            </div>
+          </details>
+
+          <details class="release-item">
+            <summary class="release-summary">
+              <span class="release-headline">
+                <strong class="release-ver">v0.2.3</strong>
+              </span>
+              <span class="release-topic">新增存储权限开关与文件导出</span>
+              <span class="release-side">
+                <time class="release-date" datetime="2026-09-07">2026-09-07</time>
+                <svg class="release-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <div class="release-body">
+              <ul class="release-highlights" role="list">
+                <li>新增存储权限开关（默认关闭），开启后可将文件导出到 Download 等公共目录</li>
+                <li>被系统永久拒绝权限时自动跳转系统设置页，方便手动授权</li>
+                <li>未开启权限也能正常使用：附件照旧通过聊天文件选择器上传</li>
+              </ul>
+              <ul class="release-notes" role="list">
+                <li>开启后 AI 可读写共享存储中的文件，建议用时开、用完关</li>
+              </ul>
+              <p class="release-link-row"><a class="link" href="https://github.com/yang12535/kimipocket/releases/tag/v0.2.3">查看该版本完整发布说明</a></p>
+            </div>
+          </details>
+
+          <details class="release-item">
+            <summary class="release-summary">
+              <span class="release-headline">
+                <strong class="release-ver">v0.2.2</strong>
+              </span>
+              <span class="release-topic">新增检查更新并调整导出位置</span>
+              <span class="release-side">
+                <time class="release-date" datetime="2026-09-06">2026-09-06</time>
+                <svg class="release-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <div class="release-body">
+              <ul class="release-highlights" role="list">
+                <li>新增检查更新：启动时自动检查，有新版时设置齿轮亮红点，看过即消</li>
+                <li>设置里可直接查看新版本号与更新简介</li>
+                <li>导出文件移入「设置」菜单，去掉右下角碍眼的浮动导出按钮</li>
+              </ul>
+              <ul class="release-notes" role="list">
+                <li>v0.2.x 覆盖安装后点一下通知栏「重启引擎」即可运行新版</li>
+              </ul>
+              <p class="release-link-row"><a class="link" href="https://github.com/yang12535/kimipocket/releases/tag/v0.2.2">查看该版本完整发布说明</a></p>
+            </div>
+          </details>
+
+          <details class="release-item">
+            <summary class="release-summary">
+              <span class="release-headline">
+                <strong class="release-ver">v0.2.1</strong>
+              </span>
+              <span class="release-topic">防误删修复与引擎重启、文件导出</span>
+              <span class="release-side">
+                <time class="release-date" datetime="2026-09-05">2026-09-05</time>
+                <svg class="release-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <div class="release-body">
+              <ul class="release-highlights" role="list">
+                <li>修复严重隐患：环境清理不再顺着软链接误删 home 里的个人文件</li>
+                <li>通知栏新增「重启引擎」按钮，Kimi 自升引擎后不用划掉重开 App</li>
+                <li>新增文件导出到指定位置，下载新 APK 改为直接调用浏览器</li>
+                <li>修复引擎文件丢失后不自动修复的问题；装机使用指南支持自动更新</li>
+              </ul>
+              <ul class="release-notes" role="list">
+                <li>从 v0.2.0 覆盖安装保留数据（勿卸载）；首启会自动重整环境十几秒</li>
+              </ul>
+              <p class="release-link-row"><a class="link" href="https://github.com/yang12535/kimipocket/releases/tag/v0.2.1">查看该版本完整发布说明</a></p>
+            </div>
+          </details>
+
+          <details class="release-item">
+            <summary class="release-summary">
+              <span class="release-headline">
+                <strong class="release-ver">v0.2.0</strong>
+              </span>
+              <span class="release-topic">内置包管理器与变砖自愈</span>
+              <span class="release-side">
+                <time class="release-date" datetime="2026-09-05">2026-09-05</time>
+                <svg class="release-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <div class="release-body">
+              <ul class="release-highlights" role="list">
+                <li>内置 apt/pkg 包管理器（清华镜像源），Kimi 可以直接帮你在手机里装软件</li>
+                <li>新增变砖自愈：运行环境损坏时自动重装，十几秒恢复且登录态不动</li>
+                <li>修复崩溃卡死在加载页的问题，避免被系统杀后台后陷入无限重启</li>
+                <li>安全加固：日志令牌脱敏，收紧内置网页的网络放行范围</li>
+              </ul>
+              <ul class="release-notes" role="list">
+                <li>本版更换签名证书：从 v0.1.x 升级须先备份文件再卸载重装；此后同签名可覆盖升级</li>
+              </ul>
+              <p class="release-link-row"><a class="link" href="https://github.com/yang12535/kimipocket/releases/tag/v0.2.0">查看该版本完整发布说明</a></p>
+            </div>
+          </details>
+
+          <details class="release-item">
+            <summary class="release-summary">
+              <span class="release-headline">
+                <strong class="release-ver">v0.1.1</strong>
+              </span>
+              <span class="release-topic">内置记忆模块与默认提示词</span>
+              <span class="release-side">
+                <time class="release-date" datetime="2026-09-02">2026-09-02</time>
+                <svg class="release-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <div class="release-body">
+              <ul class="release-highlights" role="list">
+                <li>新增本地记忆库 <code>~/memory</code>（纯本地 git 存储），跨会话保留长期记忆</li>
+                <li>新增默认提示词：客观不附和、说人话，按领域水平调整交流方式</li>
+              </ul>
+              <ul class="release-notes" role="list">
+                <li>老用户覆盖安装即可，登录态与文件保留，已有 AGENTS.md 不会被覆盖</li>
+              </ul>
+              <p class="release-link-row"><a class="link" href="https://github.com/yang12535/kimipocket/releases/tag/v0.1.1">查看该版本完整发布说明</a></p>
+            </div>
+          </details>
+
+          <details class="release-item">
+            <summary class="release-summary">
+              <span class="release-headline">
+                <strong class="release-ver">v0.1.0</strong>
+              </span>
+              <span class="release-topic">首个公开发布版</span>
+              <span class="release-side">
+                <time class="release-date" datetime="2026-09-02">2026-09-02</time>
+                <svg class="release-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <div class="release-body">
+              <ul class="release-highlights" role="list">
+                <li>首个公开发布版，支持 Android 8.0+ arm64 设备侧载安装</li>
+                <li>首次打开自动部署运行环境，按引导完成设备码登录即可使用</li>
+              </ul>
+              <p class="release-link-row"><a class="link" href="https://github.com/yang12535/kimipocket/releases/tag/v0.1.0">查看该版本完整发布说明</a></p>
+            </div>
+          </details>
+        </div>
+        <p class="changelog-foot">完整 SHA-256 校验值、历史预发布与 spdev 包见 <a class="link" href="https://github.com/yang12535/kimipocket/releases">GitHub Releases 全部版本</a>。</p>
+      </section>
+
+      <section id="security" class="section" aria-labelledby="security-title">
+        <h2 id="security-title">安全与网络外联</h2>
+        <ul class="sec-list" role="list">
+          <li class="sec-item">
+            <h3 class="sec-title">本机回环通信</h3>
+            <p class="sec-desc">只连本机 <code>127.0.0.1</code> 的引擎并校验 token，不开放局域网端口；站外链接走系统浏览器。</p>
+          </li>
+          <li class="sec-item">
+            <h3 class="sec-title">哪些会出网</h3>
+            <p class="sec-desc">推理、登录、远程控制（官方云）与装包下载需联网，本地执行并非离线。</p>
+          </li>
+          <li class="sec-item">
+            <h3 class="sec-title">遥测默认开启，可关</h3>
+            <p class="sec-desc">内置引擎默认发送使用遥测到 Kimi 官方（非广告商）。在「设置 → 高级设置 → 发送使用遥测」关闭并重启引擎生效。<a class="link sec-link" href="https://github.com/yang12535/kimipocket/blob/master/DEVELOPMENT.md#%E9%81%A5%E6%B5%8B%E4%B8%8E%E7%BD%91%E7%BB%9C%E5%A4%96%E8%81%94">遥测详情</a></p>
+          </li>
+          <li class="sec-item">
+            <h3 class="sec-title">权限与凭据边界</h3>
+            <p class="sec-desc">APK 不含账号凭据；拍照走系统相机，存储权限按需手动开启。Agent 与 App 同权限可访问应用内凭据；root 环境下沙箱隔离不生效。</p>
+          </li>
+        </ul>
+      </section>
+
+      <section id="docs" class="section" aria-labelledby="docs-title">
+        <h2 id="docs-title">文档与仓库</h2>
+        <ul class="doc-grid" role="list">
+          <li>
+            <a class="doc-card" href="https://github.com/yang12535/kimipocket/blob/master/docs/usage.md">
+              <span class="doc-text">
+                <span class="doc-name">使用文档</span>
+                <span class="doc-desc">中转站、远程控制与日常排障</span>
+              </span>
+              <svg class="doc-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7M9 7h8v8"/></svg>
+            </a>
+          </li>
+          <li>
+            <a class="doc-card" href="https://github.com/yang12535/kimipocket/blob/master/DEVELOPMENT.md">
+              <span class="doc-text">
+                <span class="doc-name">开发文档</span>
+                <span class="doc-desc">构建、架构、安全与升级细节</span>
+              </span>
+              <svg class="doc-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7M9 7h8v8"/></svg>
+            </a>
+          </li>
+          <li>
+            <a class="doc-card" href="https://github.com/yang12535/kimipocket">
+              <span class="doc-text">
+                <span class="doc-name">GitHub 仓库</span>
+                <span class="doc-desc">完整源码与 README</span>
+              </span>
+              <svg class="doc-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7M9 7h8v8"/></svg>
+            </a>
+          </li>
+          <li>
+            <a class="doc-card" href="https://github.com/yang12535/kimipocket/releases">
+              <span class="doc-text">
+                <span class="doc-name">Releases</span>
+                <span class="doc-desc">正式版与 spdev 预发布包</span>
+              </span>
+              <svg class="doc-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7M9 7h8v8"/></svg>
+            </a>
+          </li>
+          <li>
+            <a class="doc-card" href="https://github.com/yang12535/kimipocket/issues">
+              <span class="doc-text">
+                <span class="doc-name">Issues 反馈</span>
+                <span class="doc-desc">提交 bug 与功能建议</span>
+              </span>
+              <svg class="doc-arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7M9 7h8v8"/></svg>
+            </a>
+          </li>
+        </ul>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>口袋Kimi 是个人开源封装项目（非 Kimi 官方出品）。自有代码采用 <a class="link" href="https://github.com/yang12535/kimipocket/blob/master/LICENSE">MIT License</a>，第三方组件遵循各自许可。</p>
+      <ul class="footer-links" role="list">
+        <li><a class="link" href="https://github.com/yang12535/kimipocket/blob/master/THIRD_PARTY-NOTICES.txt">第三方许可</a></li>
+        <li><a class="link" href="https://github.com/yang12535/kimipocket/releases">Releases</a></li>
+        <li><a class="link" href="#top">回到顶部</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox" aria-labelledby="lightbox-caption">
+    <div class="lightbox-inner">
+      <div class="lightbox-bar">
+        <p class="lightbox-caption" id="lightbox-caption">截图预览</p>
+        <div class="lightbox-controls">
+          <a class="link lightbox-open-tab" href="./assets/screenshot-home-1080.webp" target="_blank" rel="noopener" data-lightbox-external>新标签打开</a>
+          <button type="button" class="btn btn-close" data-lightbox-close>关闭</button>
+        </div>
+      </div>
+      <div class="lightbox-body" data-lightbox-body role="region" aria-label="放大图片预览区" tabindex="0"></div>
+    </div>
+  </dialog>
+</body>
+</html>

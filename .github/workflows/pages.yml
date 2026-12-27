@@ -1,0 +1,59 @@
+name: Pages
+
+# 纯静态项目官网：仅在 master 更新或手动触发时，把 site/ 部署到 GitHub Pages。
+# 与 ci.yml 互不干扰：不跑 Gradle、不构建或签名 APK、不创建或修改 Release，并发组与权限完全独立。
+on:
+  push:
+    branches: ["master"]
+  workflow_dispatch:
+
+# 默认最小权限；写权限只在 deploy job 内按最小集合单独授予（未列出的权限一律为 none）。
+permissions:
+  contents: read
+
+# 并发组名与 ci.yml 的 ci-${{ github.ref }} 不同名，不会互相取消。
+# Pages 官方建议不要取消进行中的部署（cancel-in-progress: false），排队中的旧 run 由新 run 取代。
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # 手动触发时也限制为 master，避免误把其他分支内容发到正式站点。
+    if: ${{ github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          # 纯静态目录，直接打包上传，无需 npm 或任何在线构建步骤。
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # enablement 保持默认 false：不自动创建或修改 Pages 仓库设置。
+      # 需要先在 Settings → Pages → Build and deployment → Source 选择 GitHub Actions。
+      # 放在本 job 是因为 pages: write 包含读权限，可正常查询 Pages 信息。
+      - name: Setup Pages
+        uses: actions/configure-pages@v6
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
