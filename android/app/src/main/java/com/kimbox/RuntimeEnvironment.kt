@@ -36,6 +36,7 @@ object RuntimeEnvironment {
         val prefix = prefix(ctx)
         val env = pb.environment()
         env["PREFIX"] = prefix.path
+        env["KIMBOX_OTG_DIR"] = OtgController.directory(ctx).path
         env["HOME"] = home(ctx).path
         env["PATH"] = "${prefix.path}/bin:/system/bin:/system/xbin"
         env["LD_LIBRARY_PATH"] = "${prefix.path}/lib"

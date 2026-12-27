@@ -562,6 +562,7 @@ class KimiService : Service() {
         pb.directory(workspaceDir())
         val env = pb.environment()
         env["PREFIX"] = prefix.path
+        env["KIMBOX_OTG_DIR"] = OtgController.directory(this).path
         env["HOME"] = home.path
         env["PATH"] = "${prefix.path}/bin"
         env["LD_LIBRARY_PATH"] = "${prefix.path}/lib"

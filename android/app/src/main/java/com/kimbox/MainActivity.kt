@@ -48,6 +48,11 @@ class MainActivity : Activity() {
     private lateinit var floating: Ui.FloatingEntry
     private val handler = Handler(Looper.getMainLooper())
     private var loadedUrl: String? = null
+    private var renderOtg: (() -> Unit)? = null
+    private val otg by lazy {
+        OtgController(this, { refreshDot(); renderOtg?.invoke() },
+            { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() })
+    }
 
     // 网页外观：kimi web 把选择存在 localStorage「kimi-web.color-scheme」（light/dark/system，缺省 system）。
     // targetSdk 28 的 WebView 里 prefers-color-scheme 不可靠，「跟随系统」由原生判断明暗后写进
@@ -266,6 +271,7 @@ class MainActivity : Activity() {
         // 网页报回实际底色之前，先按系统明暗上色，避免冷启动白闪/黑闪
         applyPalette(if (systemDark()) Ui.DARK else Ui.LIGHT, null)
 
+        otg.start()
         loadCachedRelease()
         refreshDot()
         checkForUpdates(manual = false)
@@ -372,8 +378,14 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        otg.setForeground(true)
         refreshDot()
         ensureEngineRunningOnForeground()
+    }
+
+    override fun onPause() {
+        otg.setForeground(false)
+        super.onPause()
     }
 
     private fun setWebScheme(mode: String) {
@@ -484,20 +496,96 @@ class MainActivity : Activity() {
             isNewerVersion(appVersion, update.version) -> "本机 $appVersion 比线上 ${update.version} 新"
             else -> "已是最新 · $appVersion"
         }
-        val pendingBackup = RuntimeEnvBackup.hasUnviewedBackup(this)
+        val advanced = liveOtgRow(sheet) {
+            val backup = RuntimeEnvBackup.hasUnviewedBackup(this)
+            val sub = when {
+                otg.needsAttention && backup -> "实验室有设备待授权 · 有新的环境备份"
+                otg.needsAttention -> "实验室检测到 USB 设备，点此查看"
+                backup -> "有新的环境备份待查看"
+                else -> "重启引擎、隐私、文件导出与备份"
+            }
+            Ui.row(this, p, "⌘", "高级设置", sub, inCard = true, dot = backup || otg.needsAttention) {
+                sheet.dismiss(); showAdvancedSettingsDialog()
+            }
+        }
         sheet.group("维护",
             Ui.row(this, p, "↻", "检查更新", updateSub, inCard = true, dot = updateUnseen,
                 trailingView = if (updateAvailable) Ui.pill(this, p, "NEW", p.danger, showDot = false) else null) {
                 sheet.dismiss(); showUpdateDialog()
             },
-            Ui.row(this, p, "⌘", "高级设置",
-                if (pendingBackup) "有新的环境备份待查看" else "重启引擎、隐私、文件导出与备份",
-                inCard = true, dot = pendingBackup) {
-                sheet.dismiss(); showAdvancedSettingsDialog()
-            })
+            advanced)
 
         sheet.add(Ui.footnote(this, p, "提示：长按悬浮钮可快速切换亮 / 暗"), topMarginDp = 16)
         sheet.show()
+    }
+
+    /** 插拔时只刷新当前面板中的入口，不重建整张设置页。 */
+    private fun liveOtgRow(sheet: Ui.Sheet, makeRow: () -> View): View {
+        val slot = FrameLayout(this)
+        observeOtg(sheet) {
+            slot.removeAllViews()
+            slot.addView(makeRow())
+        }
+        return slot
+    }
+
+    private fun observeOtg(sheet: Ui.Sheet, render: () -> Unit) {
+        otg.scan()
+        renderOtg = render
+        render()
+        sheet.dialog.setOnDismissListener { if (renderOtg === render) renderOtg = null }
+    }
+
+    private fun showLab() {
+        val p = palette
+        val sheet = Ui.Sheet(this, p, "实验室",
+            "USB OTG 仍在实验阶段，部分外设可能无法使用。")
+        sheet.maxBodyHeight(0.75f)
+        sheet.add(Ui.switchRow(this, p, "检测 OTG 设备",
+            "接入可授权的 USB 设备时，在设置上显示红点。不会自动授权。",
+            otg.detectionEnabled, otg::enableDetection))
+        observeOtg(sheet) {
+            // 保留开关与其焦点，插拔时只重绘下面的设备列表。
+            sheet.body.removeViews(1, sheet.body.childCount - 1)
+            if (!otg.detectionEnabled) return@observeOtg
+            if (otg.devices.isEmpty()) {
+                sheet.add(Ui.footnote(this, p, "未检测到设备。请检查 OTG 转接线和手机的 OTG 开关。"), 10)
+                return@observeOtg
+            }
+            sheet.sectionLabel("选择要授权给 Agent 的设备")
+            for (d in otg.devices) {
+                val socket = otg.endpoint(d)
+                val title = "${d.label} · ${d.ids}"
+                val action = when {
+                    socket != null -> "停止共享"
+                    otg.pending != null -> "等待确认"
+                    else -> "授权"
+                }
+                val row = Ui.row(this, p, "↔", title, "总线 / 设备  " + d.name.substringAfterLast("/dev/bus/usb/"),
+                    trailing = action, trailingColor = if (socket != null) p.danger else p.accent,
+                    inCard = true, dot = otg.needsAttention(d)) {
+                    if (socket != null) {
+                        otg.stop(d)
+                    } else if (otg.pending == null) {
+                        Ui.confirm(this, p, "授权给 Agent？",
+                            "$title\n本应用内的程序将可读写这台 USB 设备。停止共享会阻止新连接，拔出设备可中断已有连接。",
+                            "授权此设备", destructive = false, onCancel = { otg.stop(d) }) { otg.allow(d) }
+                    }
+                }
+                sheet.group(null, row, socket?.let { file ->
+                    Ui.row(this, p, "↗", "复制给 Agent", "复制内部端点和接入说明", inCard = true) {
+                        if (otg.endpoint(d) == file) copyEnvTextToClipboard("OTG 接入说明",
+                            "已授权 USB 设备 ${d.ids}。连接应用私有 Unix 域套接字 ${file.path}（AF_UNIX、SOCK_STREAM）。" +
+                            "无需发送请求，用 recvmsg 接收 1 字节 0x01 和 SCM_RIGHTS 携带的一个 USB 文件描述符，" +
+                            "用完关闭描述符和连接。仅处理我指定的任务。")
+                    }
+                }, topMarginDp = 8)
+            }
+            if (otg.devices.any { otg.endpoint(it) != null }) {
+                sheet.add(Ui.footnote(this, p, "关闭检测或停止共享只会阻止新连接。要中断已有连接，请拔出设备。"), 12)
+            }
+        }
+        showWithBack(sheet, "返回高级设置", ::showAdvancedSettingsDialog)
     }
 
     // ── 环境迁移与备份（运行时重解压差量备份 + 复制 Agent 迁移提示词）─────────────────
@@ -682,6 +770,18 @@ class MainActivity : Activity() {
                         if (trustUi.pendingRevocation) "待撤销" else if (effectiveOn) "已开启" else if (optOut) "已暂停" else "已关闭",
                         if (effectiveOn) p.ok else p.sub, showDot = true)) {
                     showWorkspaceTrustDialog()
+                }
+            },
+            liveOtgRow(sheet) {
+                val status = when {
+                    !otg.detectionEnabled -> "OTG 设备检测已关闭"
+                    otg.needsAttention -> "有 USB 设备可授权给 Agent"
+                    otg.pending != null -> "等待系统授权"
+                    otg.devices.any { otg.endpoint(it) != null } -> "正在向 Agent 共享 USB 设备"
+                    else -> "USB OTG 设备检测与授权"
+                }
+                Ui.row(this, p, "⚗", "实验室", status, inCard = true, dot = otg.needsAttention) {
+                    sheet.dismiss(); showLab()
                 }
             },
         )
@@ -1036,8 +1136,7 @@ class MainActivity : Activity() {
     private val appVersion: String
         get() = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0"
 
-    /** 有新版且用户还没点开看过：已看过的版本不再亮红点，直到出现更新的 release；
-     *  或运行时重解压后生成了未查看的环境迁移备份时也亮红点（读屏文案区分两种原因）。 */
+    /** 三种红点互不清除，读屏同时报出当前原因。 */
     private fun refreshDot() {
         updateUnseen = updateAvailable &&
             latestRelease?.version != getPreferences(MODE_PRIVATE).getString("seenVersion", null)
@@ -1047,7 +1146,11 @@ class MainActivity : Activity() {
             envBackupUnseen -> "有环境迁移备份可恢复"
             else -> "有新版本"
         }
-        floating.setDot(updateUnseen || envBackupUnseen, hint)
+        val reasons = listOfNotNull(
+            hint.takeIf { updateUnseen || envBackupUnseen },
+            "有 USB 设备可授权".takeIf { otg.needsAttention },
+        )
+        floating.setDot(reasons.isNotEmpty(), reasons.joinToString("，"))
     }
 
     private fun markUpdateSeen() {
@@ -1662,6 +1765,8 @@ class MainActivity : Activity() {
         fileChooser?.release()
         fileChooser = null
         handler.removeCallbacks(poller)
+        renderOtg = null
+        otg.close()
         if (isFinishing && ::web.isInitialized) web.destroy()
         super.onDestroy()
     }
