@@ -9,9 +9,13 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/dev' }}
 
 jobs:
   unit-and-hooks:
@@ -20,7 +24,7 @@ jobs:
     outputs:
       sha: ${{ steps.apk.outputs.sha }}
       version: ${{ steps.apk.outputs.version }}
-      signed: ${{ steps.sign.outputs.signed }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,24 +106,44 @@ jobs:
           cp "app/build/outputs/apk/$variant/$apk" "$RUNNER_TEMP/kimipocket-ci/$filename"
 
       - name: Upload CI APK
+        id: upload
         if: steps.apk.outputs.version != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: kimipocket-${{ steps.apk.outputs.version }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/kimipocket-ci/*.apk
           if-no-files-found: error
           compression-level: 0
 
+  sign-dev:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: unit-and-hooks
+    environment: dev-release
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.unit-and-hooks.outputs.artifact }}
+          path: ${{ runner.temp }}/kimipocket-ci
+
+      - name: Install Android signing tools
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            sdkmanager "build-tools;35.0.0"
+          fi
+
       - name: Sign development prerelease
         id: sign
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.KIMIPOCKET_CI_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.KIMIPOCKET_CI_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.KIMIPOCKET_CI_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.KIMIPOCKET_CI_KEY_PASSWORD }}
           EXPECTED_CERT: ${{ vars.KIMIPOCKET_CI_CERT_SHA256 || '541e2a1f2bf4ba86a12a2aaa2f0aee3684e79a689378ff8aea35c7469ba10d51' }}
-          VERSION: ${{ steps.apk.outputs.version }}
+          VERSION: ${{ needs.unit-and-hooks.outputs.version }}
         run: |
           if [[ -z "$RELEASE_KEYSTORE_BASE64" || -z "$RELEASE_STORE_PASSWORD" ||
                 -z "$RELEASE_KEY_ALIAS" || -z "$RELEASE_KEY_PASSWORD" ]]; then
@@ -148,8 +172,9 @@ jobs:
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload signed development APK
+        id: upload
         if: steps.sign.outputs.signed == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dev-release-${{ github.run_attempt }}
           path: ${{ runner.temp }}/kimipocket-dev/
@@ -157,15 +182,15 @@ jobs:
           compression-level: 0
 
   publish-dev:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.unit-and-hooks.outputs.signed == 'true'
-    needs: unit-and-hooks
+    if: needs.sign-dev.outputs.artifact != ''
+    needs: [unit-and-hooks, sign-dev]
     permissions:
       contents: write
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: dev-release-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.sign-dev.outputs.artifact }}
           path: dist
 
       - name: Publish development prerelease
@@ -184,11 +209,17 @@ jobs:
             echo "::error::Release tag already refers to another commit"
             exit 1
           fi
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "$tag already exists"
-            exit 0
-          fi
           printf "[CI]\n构建提交 \`%s\`\nAPK SHA-256 \`%s\`\n" \
             "$BUILD_SHA" "$(cut -d ' ' -f 1 SHA256SUMS)" > notes.md
-          gh release create "$tag" "kimipocket-$VERSION.apk" SHA256SUMS \
-            --target "$BUILD_SHA" --title "口袋Kimi $VERSION" --notes-file notes.md --prerelease --latest=false
+          if release=$(gh release view "$tag" --json isDraft,isPrerelease,targetCommitish); then
+            if [[ "$remote_ref" == "$BUILD_SHA" ]] && jq -e '.isPrerelease and (.isDraft | not)' <<< "$release" >/dev/null; then
+              echo "$tag already published"
+              exit 0
+            fi
+            jq -e --arg sha "$BUILD_SHA" '.isDraft and .isPrerelease and .targetCommitish == $sha' <<< "$release" >/dev/null
+            gh release upload "$tag" "kimipocket-$VERSION.apk" SHA256SUMS --clobber
+            gh release edit "$tag" --notes-file notes.md --draft=false --prerelease --latest=false
+          else
+            gh release create "$tag" "kimipocket-$VERSION.apk" SHA256SUMS \
+              --target "$BUILD_SHA" --title "口袋Kimi $VERSION" --notes-file notes.md --prerelease --latest=false
+          fi

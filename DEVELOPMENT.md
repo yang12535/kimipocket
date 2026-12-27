@@ -173,7 +173,7 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 
 - 从 `master` 切出 `dev` 和功能分支。功能分支的 PR 以 `dev` 为目标，CI 构建 PR 的合并结果，测试通过后用 Actions 产物提供 debug 签名的 APK。多轮开发验证完成后，再把 `dev` 合回 `master`。
 - CI 包名中的版本形如 `0.6.0-ci-0123456789ab+42`。SHA 是实际构建提交的前 12 位，`42` 是 APK 的 `versionCode`，由源码基线加同一 workflow 的运行序号得出。下一个正式版的 `versionCode` 需高于已签发的开发包，才能覆盖安装。
-- 推送到 `dev` 时，CI 自动签发并发布 GitHub Prerelease。现有正式版继续作为 Latest。签名配置用 `KIMIPOCKET_CI_KEYSTORE_BASE64`、`KIMIPOCKET_CI_STORE_PASSWORD`、`KIMIPOCKET_CI_KEY_ALIAS` 和 `KIMIPOCKET_CI_KEY_PASSWORD` 四个 Actions Secrets。缺少签名配置时仍保留未签名的构建产物。签名证书必须与已发布 APK 一致，默认核对 0.6.0 的证书，轮换时可配置 `KIMIPOCKET_CI_CERT_SHA256`。
+- 推送到 `dev` 时，CI 通过仅允许 `dev` 分支的 `dev-release` 环境签名并发布 GitHub Prerelease。现有正式版继续作为 Latest。签名任务从环境 Secrets 读取 `KIMIPOCKET_CI_KEYSTORE_BASE64`、`KIMIPOCKET_CI_STORE_PASSWORD`、`KIMIPOCKET_CI_KEY_ALIAS` 和 `KIMIPOCKET_CI_KEY_PASSWORD`。缺少签名配置时仍保留未签名的构建产物。签名证书必须与已发布 APK 一致，默认核对 0.6.0 的证书，轮换时可配置 `KIMIPOCKET_CI_CERT_SHA256`。
 - CI 从 `KIMIPOCKET_RUNTIME_RELEASE` 指定的正式资产标签取运行时，默认 `v0.6.0`。如果分支更新了 home 种子，CI 会从源码重打种子，两个包始终按分支提交的哈希清单验证。
 
 - 版本提升：提高 `versionCode`，使其大于所有已签发版本的值，并更新 `versionName`。`runtime.pkg` 内容变了就把 `RUNTIME_VERSION` +1（触发已装机重解压，home 保留），种子 home 内容变了就把 `SEED_VERSION` +1（老装机迁移新种子，用户改过的文件不覆盖）。
