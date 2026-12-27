@@ -127,6 +127,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.unit-and-hooks.outputs.artifact }}
           path: ${{ runner.temp }}/kimipocket-ci
+          merge-multiple: true
 
       - name: Install Android signing tools
         run: |
@@ -192,6 +193,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.sign-dev.outputs.artifact }}
           path: dist
+          merge-multiple: true
 
       - name: Publish development prerelease
         env:
