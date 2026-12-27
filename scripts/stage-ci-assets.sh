@@ -19,7 +19,9 @@ cp "$assets/runtime.sha256" "$staged/runtime.sha256"
 # A PR can change the home seed before that seed has a matching Release asset.
 home_hash="$(awk '$2 == "kimihome.pkg" { print $1 }' "$manifest")"
 if [[ "$(sha256sum "$staged/kimihome.pkg" | cut -d ' ' -f 1)" != "$home_hash" ]]; then
-  tar --sort=name --mtime=@0 --numeric-owner --owner=0 --group=0 -czf "$staged/kimihome.pkg" \
+  # Preserve the seed archive's file modes across checkout umasks.
+  tar --sort=name --mtime=@0 --numeric-owner --owner=0 --group=0 --mode='ug=rwX,o=rX' \
+    -czf "$staged/kimihome.pkg" \
     -C "$root/runtime/staging-home" .kimi-code
 fi
 
