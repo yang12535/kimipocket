@@ -16,6 +16,9 @@
   <img width="28%" alt="远程控制页面" src="https://github.com/user-attachments/assets/5d12c7c8-dde0-41e2-bbfd-6600fa3a9d6a" />
 </p>
 
+<img width="3727" height="1852" alt="image" src="https://github.com/user-attachments/assets/1605e382-bee7-45ac-8419-1d08a73e09d7" />
+
+
 ---
 
 ## 特性
