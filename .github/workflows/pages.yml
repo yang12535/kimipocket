@@ -1,17 +1,19 @@
 name: Pages
 
-# 纯静态项目官网：仅在 master 更新或手动触发时，把 site/ 部署到 GitHub Pages。
-# 与 ci.yml 互不干扰：不跑 Gradle、不构建或签名 APK、不创建或修改 Release，并发组与权限完全独立。
+# 只部署官网和已有的签名 APK。始终从 master 读取页面与校验脚本。
 on:
   push:
     branches: ["master"]
   workflow_dispatch:
+  workflow_run:
+    workflows: ["手动构建 APK（选择 dev）"]
+    branches: [dev]
+    types: [completed]
 
 # 默认最小权限；写权限只在 deploy job 内按最小集合单独授予（未列出的权限一律为 none）。
 permissions:
   contents: read
 
-# 并发组名与 ci.yml 的 ci-${{ github.ref }} 不同名，不会互相取消。
 # Pages 官方建议不要取消进行中的部署（cancel-in-progress: false），排队中的旧 run 由新 run 取代。
 concurrency:
   group: "pages"
@@ -20,21 +22,36 @@ concurrency:
 jobs:
   build:
     # 手动触发时也限制为 master，避免误把其他分支内容发到正式站点。
-    if: ${{ github.ref == 'refs/heads/master' }}
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'workflow_dispatch' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           persist-credentials: false
 
+      - name: Verify and stage the latest signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_CERT: ${{ vars.KIMIPOCKET_CI_CERT_SHA256 }}
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            sdkmanager "build-tools;35.0.0"
+          fi
+          python3 -B scripts/stage-ci-page.py
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          # 纯静态目录，直接打包上传，无需 npm 或任何在线构建步骤。
           path: site
 
   deploy:

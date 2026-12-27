@@ -51,6 +51,26 @@ class AppVersionTest {
         assertTrue(UpdatePolicy.isNewerVersion("v0.5.6", "0.5.5"))
     }
 
+    @Test fun manualBuildNumbersOnlyChangeTheDisplayName() {
+        val stable = "0.6.0"
+        val first = "$stable+ci.1"
+        val next = "$stable+ci.2"
+        assertEquals(SemVersion.parse(stable), SemVersion.parse(next))
+        for (from in listOf(stable, first, next)) {
+            for (to in listOf(stable, first, next)) {
+                assertFalse(UpdatePolicy.isNewerVersion(to, from))
+                assertFalse(UpdatePolicy.isUpgradeAvailable(from, to))
+            }
+            assertFalse(UpdatePolicy.isUpgradeAvailable(from, "0.6.1-spdev.1", true))
+            assertTrue(UpdatePolicy.isUpgradeAvailable(from, "0.6.1"))
+        }
+        val published = listOf(UpdatePolicy.Candidate("v0.6.0", "", "", emptyList()))
+        val result = requireNotNull(UpdatePolicy.selectBest(next, published))
+        assertFalse(result.isCurrentAheadOfOnline)
+        assertFalse(result.isUpgrade)
+        assertTrue(UpdatePolicy.isUpgradeAvailable("0.6.1-spdev.1+ci.3", "0.6.1-spdev.2", true))
+    }
+
     @Test fun malformedVersionsNeverReportUpgrade() {
         for (bad in listOf("", "latest", "0.5.", "0.5.5-", "1.2.3-..", "0.5.5+")) {
             assertNull(bad, SemVersion.parse(bad))

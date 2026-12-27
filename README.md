@@ -223,5 +223,5 @@ EOF
 ---
 
 <p align="center">
-  <sub>官网与安装说明见 <a href="https://yang12535.github.io/kimipocket/">项目主页</a> ｜ 问题反馈请到 <a href="https://github.com/yang12535/kimipocket/issues">Issues</a> ｜ 版本与安装包见 <a href="https://github.com/yang12535/kimipocket/releases">Releases</a></sub>
+  <sub>官网与安装说明见 <a href="https://yang12535.github.io/kimipocket/">项目主页</a> ｜ <a href="https://yang12535.github.io/kimipocket/ci/">CI 开发版</a> ｜ 问题反馈请到 <a href="https://github.com/yang12535/kimipocket/issues">Issues</a> ｜ 版本与安装包见 <a href="https://github.com/yang12535/kimipocket/releases">Releases</a></sub>
 </p>

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>CI 开发版 · 口袋Kimi</title>
+  <link rel="icon" href="../assets/favicon.svg">
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    main { width: min(680px, 90%); margin: clamp(52px, 10vh, 110px) auto; }
+    h1 { font-size: clamp(32px, 6vw, 48px); letter-spacing: -.03em; }
+    h2 { font-size: 1.25rem; margin-bottom: 6px; }
+    p, small { color: var(--muted); }
+    article { margin: 32px 0; padding: clamp(20px, 4vw, 32px); border: 1px solid var(--line);
+              border-radius: 18px; background: var(--surface); }
+    article .btn { margin: 22px 0 18px; }
+    .note { font-size: .9rem; margin-top: 14px; }
+    .branch { display: flex; align-items: center; gap: 8px; font: 600 14px var(--font-mono); color: var(--link); }
+    .branch svg { width: 18px; height: 18px; }
+    code { font-size: .82rem; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../"><img src="../assets/favicon.svg" width="26" height="26" alt="">口袋Kimi</a>
+      <a class="link" href="../#install">正式版与安装说明</a>
+    </div>
+  </header>
+  <main>
+    <div class="branch">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="6" cy="5" r="3"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/>
+        <path d="M6 8v8m12-8c0 6-12 2-12 8"/>
+      </svg> dev
+    </div>
+    <h1>CI 开发版</h1>
+    <p>供测试新功能使用，可能不稳定。日常使用建议选择<a class="link" href="../">正式版</a>。</p>
+    <article>
+      <!-- build -->
+      <h2>等待首次手动构建</h2>
+      <p>签名和校验通过后，这里会提供最新 APK 的直接下载。</p>
+      <!-- /build -->
+    </article>
+    <h2>安装前请留意</h2>
+    <p>开发版与正式版共用应用数据。请先备份重要文件，覆盖安装时无需卸载。卸载会清除应用数据。</p>
+    <p class="note">历史构建见 <a class="link" href="https://github.com/yang12535/kimipocket/actions/workflows/manual-apk.yml">GitHub Actions</a>，下载历史包需登录 GitHub。</p>
+  </main>
+</body>
+</html>

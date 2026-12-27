@@ -169,7 +169,16 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 
 ## 发版约定
 
-- 版本提升：`versionCode` +1、`versionName` 跟上；`runtime.pkg` 内容变了就把 `RUNTIME_VERSION` +1（触发已装机重解压，home 保留）；种子 home 内容变了把 `SEED_VERSION` +1（老装机迁移新种子，用户改过的文件不覆盖）。
+### 手动构建开发包
+
+- 功能分支的 PR 以 `dev` 为目标。推送和 PR 都不触发 Android 工作流。在 [Actions](https://github.com/yang12535/kimipocket/actions/workflows/manual-apk.yml) 点 Run workflow，分支选 `dev`，或运行 `gh workflow run manual-apk.yml --ref dev`。测试、校验和签名通过后，[开发版下载页](https://yang12535.github.io/kimipocket/ci/) 提供最新签名 APK。历史包按 Actions 保留期保存，不创建 Tag 或 Release。
+- 手动工作流独立计数，每次新运行加一，重试沿用原编号，失败或取消也会占号。比如 `0.6.0+ci.1`、`0.6.0+ci.2` 的 `versionCode` 均沿用源码的 18，更新检查忽略加号后的构建信息。使用相同包名和证书覆盖安装，无需卸载。旧式 CI 68、69、72 的安装编号高于 18，无法直接覆盖回 18。
+- 签名仅在限制为 `dev` 分支的 `dev-release` 环境执行。环境 Secrets 为 `KIMIPOCKET_CI_KEYSTORE_BASE64`、`KIMIPOCKET_CI_STORE_PASSWORD`、`KIMIPOCKET_CI_KEY_ALIAS` 和 `KIMIPOCKET_CI_KEY_PASSWORD`。缺少签名配置时任务失败。签名和官网发布均校验证书，默认使用 0.6.0 证书，轮换时更新仓库变量 `KIMIPOCKET_CI_CERT_SHA256`。
+- CI 从 `KIMIPOCKET_RUNTIME_RELEASE` 指定的正式资产标签取运行时，默认 `v0.6.0`。如果分支更新了 home 种子，CI 会从源码重打种子，两个包始终按分支提交的哈希清单验证。
+
+### 正式发版与预发布
+
+- 版本提升：`versionCode` +1、`versionName` 跟上。`runtime.pkg` 内容变了就把 `RUNTIME_VERSION` +1（触发已装机重解压，home 保留），种子 home 内容变了就把 `SEED_VERSION` +1（老装机迁移新种子，用户改过的文件不覆盖）。
 - **应用内检查更新通道与 SemVer 规则**：App 拉取 GitHub Releases 列表（`releases?per_page=30`，过滤 `draft`），用符合 SemVer 2.0 的解析器（`AppVersion.kt`）比较版本：正式版只推正式版（不推 prerelease）；`spdev` 预发布版可发现**更新的 spdev**（如 `spdev.4 → spdev.10`）或同线的**正式版晋升**（如 `0.5.5-spdev.4 → 0.5.5`），不跨推无关预发布通道；任何情况下都不把更旧的线上版本显示为升级（例如 `0.5.5-spdev.4` 永远不会被提示升级到 `0.5.1`，避免诱导卸载重装丢数据），若本机版本高于线上最新版会显示「本机 X 比线上 Y 新」。更新流程不提供也不引导卸载重装。
 - **Release 简介标签**：简介开头的 `[标签]` 会被 App 的「设置 → 检查更新」解析展示（启动时自动拉取，有新版时齿轮亮红点，用户点开看过即消）。常用标签：`[apk底层更新-只能从更新升级]`（必须装新 APK）、`[固定升级版本-可自行升级]`、`[agents.md更新]`。标签只影响展示分类，不阻断任何流程。
 - Release 资产：`kimipocket-X.Y.Z.apk` + `kimipocket.apk`（稳定名副本）+ `runtime-X.Y.Z.pkg` + `kimihome-X.Y.Z.pkg`，简介附 SHA-256。

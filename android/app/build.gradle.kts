@@ -17,6 +17,12 @@ android {
         targetSdk = 28
         versionCode = 18
         versionName = "0.6.0"
+
+        // SemVer 构建元数据只改变显示名称，覆盖安装和应用内更新沿用源码基线。
+        providers.gradleProperty("kimipocketCiBuild").orNull?.let { buildNumber ->
+            require(buildNumber.matches(Regex("[1-9][0-9]*"))) { "Invalid CI build number" }
+            versionName = "${versionName}+ci.$buildNumber"
+        }
     }
 
     aaptOptions {
