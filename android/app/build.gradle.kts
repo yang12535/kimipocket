@@ -18,20 +18,10 @@ android {
         versionCode = 18
         versionName = "0.6.0"
 
-        val ciName = providers.gradleProperty("kimipocketCiVersionName").orNull
-        val ciCode = providers.gradleProperty("kimipocketCiVersionCode").orNull
-        if (ciName != null || ciCode != null) {
-            val code = requireNotNull(ciCode?.toIntOrNull()) { "CI versionCode must be an integer" }
-            require(code > requireNotNull(versionCode) && code <= 2_100_000_000) {
-                "CI versionCode must exceed the base versionCode"
-            }
-            val prefix = "$versionName-ci-"
-            require(ciName != null && ciName.startsWith(prefix) &&
-                ciName.removePrefix(prefix).matches(Regex("[0-9a-f]{12}\\+$code"))) {
-                "CI versionName must include the base version, commit SHA and versionCode"
-            }
-            versionName = ciName
-            versionCode = code
+        // SemVer 构建元数据只改变显示名称，覆盖安装和应用内更新沿用源码基线。
+        providers.gradleProperty("kimipocketCiBuild").orNull?.let { buildNumber ->
+            require(buildNumber.matches(Regex("[1-9][0-9]*"))) { "Invalid CI build number" }
+            versionName = "${versionName}+ci.$buildNumber"
         }
     }
 
