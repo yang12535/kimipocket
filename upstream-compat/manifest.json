@@ -4,7 +4,7 @@
   "generatedAgainst": {
     "head": "56bf26f721ac427e8b425e1f97f9ff1802452f20",
     "branch": "release/0.5.5-spdev.3",
-    "note": "0.5.5-spdev.6 新增运行时重解压差量环境备份、小红点迁移提示与种子持久环境约定测试（App 自有 +17 项、+3 个测试类）。0.6.0 增加 1 项菜单说明迁移测试，dev 加入首次启动与会话面板返回等测试后，基线 424 项（45 类），应用自有 313 项（38 类），兼容层 111 项（7 类）。baselineMeasured、profileMeta.measured* 和 verificationEvidence 保留上轮 376 项冻结矩阵的历史实测数据。",
+    "note": "0.5.5-spdev.6 新增运行时重解压差量环境备份、小红点迁移提示与种子持久环境约定测试（App 自有 +17 项、+3 个测试类）。0.6.0 增加 1 项菜单说明迁移测试，dev 加入首次启动、会话面板返回与 OTG 测试后，基线 430 项（46 类），应用自有 319 项（39 类），兼容层 111 项（7 类）。baselineMeasured、profileMeta.measured* 和 verificationEvidence 保留上轮 376 项冻结矩阵的历史实测数据。",
     "baselineMeasured": {
       "testDebugUnitTest": "376 tests / 40 classes / 0 failures / 0 errors / 0 skipped (no -I / -P / --tests filter)",
       "lintDebug": "0 errors, 0 fatal, 16 warnings",
@@ -51,56 +51,56 @@
       "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
       "id": "shouldOverrideUrlLoading",
       "anchor": "                if (UpstreamCompat.shouldOverrideUrlLoading(this@MainActivity, view, u.toString(), request.isForMainFrame, palette.dark)) {\n                    return true\n                }\n",
-      "line": 181,
+      "line": 186,
       "feature": "p2"
     },
     {
       "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
       "id": "onPageFinishedCall",
       "anchor": "                UpstreamCompat.onPageFinished(view, url)\n",
-      "line": 204,
+      "line": 209,
       "feature": "p1_p3"
     },
     {
       "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
       "id": "doUpdateVisitedHistory",
       "anchor": "\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n",
-      "line": 206,
+      "line": 211,
       "feature": "p2_local"
     },
     {
       "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
       "id": "settingsMenuRow",
       "anchor": "            UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })",
-      "line": 451,
+      "line": 463,
       "feature": "p3"
     },
     {
       "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
       "id": "onBackPressed",
       "anchor": "        UpstreamCompat.handleBackPressed(web) { settingsConsumed ->",
-      "line": 1628,
+      "line": 1731,
       "feature": "p3"
     },
     {
       "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
       "id": "autoTrustSettingsRow",
       "anchor": "            run {\n                val trustUi = UpstreamCompat.getTrustUiState(this)\n                val autoTrust = trustUi.autoTrustEnabled\n                val optOut = trustUi.userOptOut\n                val effectiveOn = autoTrust && !optOut\n                val sub = when {\n                    trustUi.pendingRevocation && trustUi.revokeStatus.name == \"WAITING_ENGINE\" -> \"撤销已提交 · 等待引擎就绪执行或重试 · 点此查看\"\n                    trustUi.pendingRevocation -> \"上次撤销未完成 · 点此查看或重试撤销\"\n                    optOut -> \"已因撤销信任而暂停自动信任 · 点此恢复\"\n                    !autoTrust -> \"已关闭后续自动信任（不会撤销引擎既有信任） · 点此查看\"\n                    else -> \"信任自带 workspace 目录（会加载其中 MCP 与权限规则）\"\n                }\n                Ui.row(this, p, \"✓\", \"自动信任默认工作区\", sub,\n                    inCard = true, trailing = null,\n                    trailingView = Ui.pill(this, p,\n                        if (trustUi.pendingRevocation) \"待撤销\" else if (effectiveOn) \"已开启\" else if (optOut) \"已暂停\" else \"已关闭\",\n                        if (effectiveOn) p.ok else p.sub, showDot = true)) {\n                    showWorkspaceTrustDialog()\n                }\n            },\n",
-      "line": 682,
+      "line": 770,
       "feature": "p5"
     },
     {
       "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
       "id": "showWorkspaceTrustDialog",
       "anchor": "    private fun showWorkspaceTrustDialog() {\n        val trustUi = UpstreamCompat.getTrustUiState(this)\n        val autoTrust = trustUi.autoTrustEnabled\n        val optOut = trustUi.userOptOut\n        val stateText = when {\n            trustUi.lastOutcome == \"store_unavailable\" ->\n                \"当前状态：本地偏好读取失败/状态不可用（写信任已 fail-closed 拦截；可尝试点击开关恢复提交，或重启 App）\"\n            trustUi.pendingRevocation && trustUi.revokeStatus.name == \"WAITING_ENGINE\" ->\n                \"撤销状态：撤销意图已记录，等待引擎就绪后优先执行（即使自动信任已关也会重试，确认未信任后才清除）\"\n            trustUi.pendingRevocation && trustUi.revokeStatus.name == \"FAILED_RETRYABLE\" ->\n                \"撤销状态：上次在线撤销请求失败（信任尚未确认解除），可点击下方「重试撤销信任」\"\n            trustUi.pendingRevocation -> \"撤销状态：撤销请求已提交，正在处理中\"\n            optOut -> \"当前状态：已因撤销信任而暂停自动信任（重启引擎也不会擅自改回）\"\n            !autoTrust -> \"当前状态：已关闭后续自动信任（注意：这不会撤销引擎里已保存的信任）\"\n            else -> \"当前状态：已开启自动信任\"\n        }\n        val msg = \"仅自动登记并信任 App 自带的默认工作目录 Android/data/com.kimbox/files/workspace\" +\n            \"（跳过符号链接、只请求 127.0.0.1、不跟随重定向）。不会关闭全局 workspace.requireTrust，\" +\n            \"也不会设置 KIMI_CODE_TRUST_WORKSPACE，其他目录仍需在网页里手动信任。\\n\\n\" +\n            \"注意：目录一旦被信任，Kimi Code 会加载其中的项目级 .mcp.json、.kimi-code/mcp.json、\" +\n            \".kimi-code/local.toml 权限规则与项目说明。可先在「本机终端」用 ls -la 和 cat 检查这些文件。\\n\\n\" + stateText\n        val b = AlertDialog.Builder(this)\n            .setTitle(\"自动信任默认工作区\")\n            .setMessage(msg)\n            .setNegativeButton(\"取消\", null)\n        if (autoTrust && !optOut) {\n            b.setPositiveButton(\"关闭自动信任\") { _, _ ->\n                if (UpstreamCompat.setAutoTrustEnabled(this, false)) {\n                    Toast.makeText(this, \"已关闭默认工作区自动信任\", Toast.LENGTH_SHORT).show()\n                } else {\n                    android.util.Log.w(\"kimbox\", \"workspace trust auto-trust off not persisted\")\n                    Toast.makeText(this, \"本地偏好保存失败，关闭未生效，请重试（若持续失败请重启 App）\", Toast.LENGTH_LONG).show()\n                }\n            }\n        } else {\n            b.setPositiveButton(\"开启并恢复信任\") { _, _ ->\n                if (UpstreamCompat.setAutoTrustEnabled(this, true)) {\n                    try {\n                        startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_TRUST_WORKSPACE))\n                    } catch (_: Exception) {}\n                    Toast.makeText(this, \"已恢复自动信任；引擎运行中会立即补做信任\", Toast.LENGTH_SHORT).show()\n                } else {\n                    android.util.Log.w(\"kimbox\", \"workspace trust auto-trust on not persisted\")\n                    Toast.makeText(this, \"本地偏好保存失败，未恢复自动信任，请重试（若持续失败请重启 App）\", Toast.LENGTH_LONG).show()\n                }\n            }\n        }\n        val revokeLabel = if (trustUi.pendingRevocation) \"重试撤销信任\" else \"撤销当前信任\"\n        b.setNeutralButton(revokeLabel) { _, _ ->\n            AlertDialog.Builder(this)\n                .setTitle(\"撤销当前工作区信任？\")\n                .setMessage(\"会先持久化记录撤销意图与待撤销状态（同时阻止自动信任），再请求引擎调用官方接口撤销并复核。\" +\n                    \"若引擎当前未运行，撤销会在下次引擎启动就绪后优先执行；只有确认 trusted=false 后才算完成。\")\n                .setPositiveButton(\"撤销信任\") { _, _ ->\n                    // 先在本线程同步持久化撤销意图（纯 SharedPreferences commit、无网络、不等 ioLock），确认落盘后再发服务 Action。\n                    UpstreamCompat.revokeDefaultWorkspace(this, null, null)\n                    val persisted = UpstreamCompat.getTrustUiState(this)\n                        .let { it.userOptOut && it.pendingRevocation }\n                    if (!persisted) {\n                        android.util.Log.w(\"kimbox\", \"workspace trust revoke intent persist failed from settings\")\n                        Toast.makeText(\n                            this,\n                            \"本地撤销意图保存失败，未提交撤销，请重试（若持续失败请重启 App）\",\n                            Toast.LENGTH_LONG,\n                        ).show()\n                    } else {\n                        val engineRunning = KimiState.running && KimiState.port != null\n                        var serviceDispatched = false\n                        try {\n                            serviceDispatched = startService(\n                                Intent(this, KimiService::class.java)\n                                    .setAction(KimiService.ACTION_UNTRUST_WORKSPACE)\n                                    .putExtra(KimiService.EXTRA_PENDING_ONLY_REVOKE, true),\n                            ) != null\n                        } catch (e: Exception) {\n                            android.util.Log.w(\"kimbox\", \"workspace untrust service start failed: ${e.javaClass.simpleName}\")\n                        }\n                        Toast.makeText(\n                            this,\n                            when {\n                                !serviceDispatched -> \"撤销意图已持久化，但撤销服务未启动；将在下次引擎就绪时优先撤销，也可稍后重试\"\n                                engineRunning -> \"撤销意图已持久化并提交撤销服务，后台撤销并复核\"\n                                else -> \"撤销意图已持久化并提交服务；引擎就绪后优先撤销\"\n                            },\n                            Toast.LENGTH_LONG,\n                        ).show()\n                    }\n                }\n                .setNegativeButton(\"取消\", null)\n                .show()\n        }\n        b.show()\n    }\n\n",
-      "line": 750,
+      "line": 850,
       "feature": "p5"
     },
     {
       "file": "android/app/src/main/java/com/kimbox/MainActivity.kt",
       "id": "pollerFirstTrustNotice",
       "anchor": "                if (UpstreamCompat.consumeFirstTrustNotice(this@MainActivity)) {\n                    Toast.makeText(this@MainActivity, \"已自动信任默认工作目录：其中的 .mcp.json、.kimi-code/mcp.json、.kimi-code/local.toml 权限规则与项目说明可被加载（可在设置 → 高级设置中关闭或撤销）\", Toast.LENGTH_LONG).show()\n                }\n",
-      "line": 1247,
+      "line": 1350,
       "feature": "p5"
     },
     {
@@ -435,7 +435,7 @@
     },
     "remove_all_5_steps": {
       "expectedRemovedTests": 111,
-      "expectedTestsFormula": "N_base - 111 (= N_app = 313)",
+      "expectedTestsFormula": "N_base - 111 (= N_app = 319)",
       "tasks": ":app:testDebugUnitTest + :app:lintDebug",
       "alsoVerifyLintDebug": true,
       "measuredTests": 269,

@@ -139,7 +139,7 @@ python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --apply rem
 python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --check-removed remove_problem_5_only
 ```
 
-8 个 `removalProfiles` 一览（测试数相对未拆基线 `N_base` 的期望差值，dev 会话面板返回修复后 `N_base = 424`（45 类），其中应用测试 313 项（38 类），兼容层测试 111 项（7 类）。上一轮冻结矩阵见下文《验证与真机未测边界》第 3 节）：
+8 个 `removalProfiles` 一览（测试数相对未拆基线 `N_base` 的期望差值，dev 加入 OTG 测试后 `N_base = 430`（46 类），其中应用测试 319 项（39 类），兼容层测试 111 项（7 类）。上一轮冻结矩阵见下文《验证与真机未测边界》第 3 节）：
 
 | Profile 名 | 范围 | 操作数与删除测试类 / 测试数变化 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@ python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --check-rem
 | `remove_problem_2_local_fake_only` | 只停用本地假 `/devices/<id>` 切换（`LocalFakeDevice -> false`），保留官方 RC 链接进内置远控 | 4 个操作（1 `deleteFile` + 3 `replaceOnce`）；删 `DeviceSwitchIssue36Test.kt`（含本地假切换行为断言），保留 `DeviceRouteTest.kt` 7 项，`N_base - 10` |
 | `remove_problem_2_entirely` | 整组拆问题 2（本地假切换 + 官方 RC 链接内置路由） | 8 个操作（4 `deleteFile` + 4 `replaceOnce`）；删 `DeviceRouteTest.kt`（7）+ `DeviceSwitchIssue36Test.kt`（10），`N_base - 17` |
 | `remove_problem_5_only` | 只拆问题 5（默认工作区自动信任/撤销/开关/提示），问题 1/2/3 保留 | 19 个操作（6 `deleteFile` + 13 `replaceOnce`）；删 `WorkspaceTrustCompat.kt` + 4 个信任测试类（`WorkspaceTrustCompatTest` 52 + `WorkspaceTrustIssue36Test` 13 + `WorkspaceTrustSettingsIssue36Test` 22 + `OfflineRevocationNativeIssue36Test` 2 = 89）+ `WORKSPACE-TRUST.md`，移除门面 12 个信任方法与 KS/MA 全部信任挂点，并更新根 `DEVELOPMENT.md` 4 处，`N_base - 89` |
-| `remove_all_5_steps` | 整目录一次拆净（含上表全部内容 + 问题 2 + `.cjs` 依赖三件套记账） | 24 个操作（3 `deleteFile` + 1 `deleteDirectory` + 20 `replaceOnce`）；删除整个 `upstream-compat/`，清理 Gradle sourceSet、MA/RC/KS 全部挂点与根 `DEVELOPMENT.md` 6 处，`N_base - 111`（只剩 `app/src/test` 的 38 类 313 项自有测试） |
+| `remove_all_5_steps` | 整目录一次拆净（含上表全部内容 + 问题 2 + `.cjs` 依赖三件套记账） | 24 个操作（3 `deleteFile` + 1 `deleteDirectory` + 20 `replaceOnce`）；删除整个 `upstream-compat/`，清理 Gradle sourceSet、MA/RC/KS 全部挂点与根 `DEVELOPMENT.md` 6 处，`N_base - 111`（只剩 `app/src/test` 的 39 类 319 项自有测试） |
 
 注意：
 - 若 profile 已把 `upstream-compat/` 整目录删掉，请从未拆副本引用脚本并通过 `--manifest` 传入清单路径：
