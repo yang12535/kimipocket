@@ -99,7 +99,7 @@ class SettingsHierarchyIssue36Test {
             for (expected in listOf("高级设置", "引擎", "隐私与权限", "登录诊断", "文件与环境", "返回设置")) {
                 assertTrue(expected, labels.contains(expected))
             }
-            for (title in listOf("重启引擎", "发送使用遥测", "导出文件", "环境迁移与备份", "OAuth 续期护栏")) {
+            for (title in listOf("重启引擎", "发送使用遥测", "记忆整理", "导出文件", "环境迁移与备份", "OAuth 续期护栏")) {
                 assertNotNull(title, clickableRow(advanced, title))
             }
             for (hidden in listOf("本机终端", "刷新页面", "检查更新", "供应商与模型")) {
@@ -149,6 +149,33 @@ class SettingsHierarchyIssue36Test {
             assertTrue(backMain.isShowing)
             assertTrue(texts(backMain).contains("任务完成通知"))
             backMain.dismiss()
+        } finally {
+            ShadowDialog.getLatestDialog()?.dismiss()
+            controller.destroy()
+        }
+    }
+
+    @Test fun memoryConsolidationIsOptInAndExplainsDraftAndModelBoundaries() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create()
+        try {
+            val activity = controller.get()
+            MemoryConsolidationSettings.setEnabled(activity, false)
+            MemoryConsolidationSettings.setModelConfig(activity, "", "")
+            val main = openSettings(activity)
+            clickRow(main, "高级设置")
+            val advanced = ShadowDialog.getLatestDialog()
+            clickRow(advanced, "记忆整理")
+            val memory = ShadowDialog.getLatestDialog()
+            val labels = texts(memory)
+            assertTrue(labels.contains("自动整理会话"))
+            assertTrue(labels.contains("整理模型（可留空）"))
+            assertTrue(labels.contains("思考档位（可留空）"))
+            assertTrue(labels.any { "当前状态：已关闭" in it })
+            assertTrue(labels.any { "不自动修改 MEMORY.md" in it })
+            assertTrue(labels.any { "不是安全沙箱" in it })
+            assertFalse(MemoryConsolidationSettings.isEnabled(activity))
+            assertEquals("", MemoryConsolidationSettings.model(activity))
+            assertEquals("", MemoryConsolidationSettings.thinking(activity))
         } finally {
             ShadowDialog.getLatestDialog()?.dismiss()
             controller.destroy()

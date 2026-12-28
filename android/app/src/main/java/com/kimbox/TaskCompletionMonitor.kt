@@ -14,6 +14,7 @@ import android.net.Uri
 class TaskCompletionMonitor(
     private val context: Context,
     private val port: Int,
+    private val shouldNotify: (sessionId: String) -> Boolean = { true },
     private val onActiveMainTurnsChanged: (activeIds: Set<String>) -> Unit = {},
     private val onWsConnectionChanged: (connected: Boolean) -> Unit = {},
     private val onRestSnapshotApplied: (itemCount: Int, totalCount: Int) -> Unit = { _, _ -> },
@@ -37,6 +38,7 @@ class TaskCompletionMonitor(
     }
 
     private fun notifyFinished(id: String, reason: String) {
+        if (!shouldNotify(id)) return
         if (AppVisibility.isVisible(context)) return
         val nm = context.getSystemService(NotificationManager::class.java)
         ensureChannel(context)

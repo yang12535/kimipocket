@@ -24,7 +24,7 @@ object RuntimeInstaller {
     // home/ 种子文件版本号：当种子内容变化时 +1，触发已装机型的覆盖更新（仅限用户未修改的文件）。
     // 覆盖决策唯一依据：磁盘文件哈希 ∈ KNOWN_SEED_HASHES（已知官方发布哈希集合）。
     // .seedhash 文件仅作诊断参考，不作为覆盖授权依据。
-    private const val SEED_VERSION = 10
+    private const val SEED_VERSION = 11
 
     private const val HOME_ENV_RULE_MARKER = "<!-- kimipocket-home-env-rule-v1 -->"
     private val FACTORY_HOME_ENV_RULE_ANCHORS = listOf(
@@ -53,6 +53,7 @@ object RuntimeInstaller {
         ".kimi-code/AGENTS.md",
         ".kimi-code/skills/kimipocket-update/SKILL.md",
         ".kimi-code/skills/memory-init/SKILL.md",
+        ".kimi-code/skills/memory-organizer/SKILL.md",
         ".kimi-code/work-env.sh",
     )
 
@@ -84,6 +85,10 @@ object RuntimeInstaller {
         ".kimi-code/skills/memory-init/SKILL.md" to setOf(
             // v0.3.0（首发）
             "037e8f8e96813974ee993cefaa854d0ebbf1848bbeefa6769fae11b78cc1f3c3",
+        ),
+        ".kimi-code/skills/memory-organizer/SKILL.md" to setOf(
+            // v0.6.0 后续（自动记忆分批草稿首发）
+            "9368c880cc904e58057af74d98441891e822c07502bd0cbf9046ae973f89d21a",
         ),
         ".kimi-code/skills/kimipocket-update/SKILL.md" to setOf(
             // v0.2.0
