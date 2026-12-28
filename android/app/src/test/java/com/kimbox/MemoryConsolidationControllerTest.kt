@@ -30,6 +30,7 @@ class MemoryConsolidationControllerTest {
         val memoryRoot = File(context.filesDir, "home/memory").canonicalFile
         val workspaceId = "wm_12345678-1234-1234-1234-123456789abc"
         @Volatile var organizerActivity = "turn"
+        @Volatile var organizerOutcome = "completed"
 
         init {
             server.start()
@@ -52,7 +53,7 @@ class MemoryConsolidationControllerTest {
                             JSONObject()
                                 .put("id", organizerId)
                                 .put("activity", organizerActivity)
-                                .put("last_turn_outcome", if (organizerActivity == "idle") "completed" else JSONObject.NULL)
+                                .put("last_turn_outcome", if (organizerActivity == "idle") organizerOutcome else JSONObject.NULL)
                         }
                         path.startsWith("/api/v1/sessions/$organizerId/prompts/") && request.method == "PUT" -> {
                             val promptId = path.substringAfterLast('/')
@@ -81,6 +82,7 @@ class MemoryConsolidationControllerTest {
         context: android.content.Context,
         id: String,
         createdAt: Long,
+        updatedAt: Long = createdAt,
         prompt: String? = "prompt",
         custom: JSONObject = JSONObject(),
     ) {
@@ -91,6 +93,7 @@ class MemoryConsolidationControllerTest {
         val state = JSONObject()
             .put("id", id)
             .put("createdAt", createdAt)
+            .put("updatedAt", updatedAt)
             .put("archived", false)
             .put("custom", custom)
         if (prompt != null) state.put("lastPrompt", prompt)
@@ -99,6 +102,13 @@ class MemoryConsolidationControllerTest {
 
     private fun stateFile(context: android.content.Context) =
         File(context.filesDir, "memory-consolidation/state.json")
+
+    private fun writeBatchDraft(context: android.content.Context, batchId: String) {
+        val draft = File(context.filesDir,
+            "home/memory/agents/memory-organizer/drafts/2026-12-28-000000-$batchId.md")
+        draft.parentFile!!.mkdirs()
+        draft.writeText("# test draft\n")
+    }
 
     private fun awaitState(context: android.content.Context, predicate: (MemoryConsolidationState) -> Boolean) {
         val deadline = System.currentTimeMillis() + 5_000
@@ -127,7 +137,7 @@ class MemoryConsolidationControllerTest {
         assertTrue(diagnostics, completed)
     }
 
-    @Test fun sixthSessionCreatesOneAutoSessionAndRepeatedPassDoesNotDuplicateIt() {
+    @Test fun fifthSessionCreatesOneAutoSessionAndRepeatedPassDoesNotDuplicateIt() {
         val context = RuntimeEnvironment.getApplication()
         val engine = Engine(context)
         val oldRunning = KimiState.running
@@ -137,7 +147,7 @@ class MemoryConsolidationControllerTest {
             prepare(context, engine)
             controller.onSettingsChanged()
             awaitState(context) { it.initialized }
-            for (n in 1..6) writeSession(context, "session_$n", n.toLong())
+            for (n in 1..5) writeSession(context, "session_$n", n.toLong())
 
             controller.onSettingsChanged()
             awaitPrompt(context, engine)
@@ -215,6 +225,48 @@ class MemoryConsolidationControllerTest {
         }
     }
 
+    @Test fun updatedSessionsAreSubmittedAgainWithRevisionAndReactivatedGroup() {
+        val context = RuntimeEnvironment.getApplication()
+        val engine = Engine(context)
+        val oldRunning = KimiState.running
+        val oldPort = KimiState.port
+        val controller = MemoryConsolidationController(context, engine.server.port, { true }, 600_000)
+        try {
+            prepare(context, engine)
+            for (n in 1..5) writeSession(context, "session_$n", n.toLong())
+            val state = MemoryConsolidationState()
+            val scanner = MemorySessionScanner(File(context.filesDir, "home/.kimi-code/sessions"))
+            state.ingest(emptyList())
+            state.ingest(scanner.scan())
+            val first = state.activeBatch!!
+            state.finishBatch(first.id, successful = true)
+            for (n in 1..5) {
+                writeSession(context, "session_$n", n.toLong(), updatedAt = 100L + n)
+            }
+            state.ingest(scanner.scan())
+            val second = state.activeBatch!!
+            assertTrue(second.id != first.id)
+            assertTrue(second.sources.all { it.previouslyOrganized })
+            MemoryConsolidationStore(stateFile(context)).save(state)
+
+            controller.onSettingsChanged()
+            awaitPrompt(context, engine)
+            val prompt = engine.requests.single { it.method == "PUT" }
+            val text = JSONObject(prompt.body.readUtf8())
+                .getJSONArray("content").getJSONObject(0).getString("text")
+            val reactivated = text.substringAfter("## 整理过但后续又唤起更新的会话")
+            for (n in 1..5) assertTrue(reactivated.contains("session_$n"))
+            assertTrue(reactivated.contains("版本 updatedAt: 102"))
+            assertEquals(second.id, MemoryConsolidationStore(stateFile(context)).load().activeBatch?.id)
+        } finally {
+            controller.close()
+            engine.close()
+            KimiState.running = oldRunning
+            KimiState.port = oldPort
+            MemoryConsolidationSettings.setEnabled(context, false)
+        }
+    }
+
     @Test fun enablingWithExistingSessionsOnlyBuildsBaseline() {
         val context = RuntimeEnvironment.getApplication()
         val engine = Engine(context)
@@ -231,6 +283,40 @@ class MemoryConsolidationControllerTest {
             assertNull(state.activeBatch)
             assertEquals(6, state.knownIdCount)
             Thread.sleep(150)
+            assertTrue(engine.requests.isEmpty())
+        } finally {
+            controller.close()
+            engine.close()
+            KimiState.running = oldRunning
+            KimiState.port = oldPort
+            MemoryConsolidationSettings.setEnabled(context, false)
+        }
+    }
+
+    @Test fun unavailableActiveSourceSkipsBatchWithoutCallingEngine() {
+        val context = RuntimeEnvironment.getApplication()
+        val engine = Engine(context)
+        val oldRunning = KimiState.running
+        val oldPort = KimiState.port
+        val controller = MemoryConsolidationController(context, engine.server.port, { true }, 600_000)
+        try {
+            prepare(context, engine)
+            for (n in 1..5) writeSession(context, "session_$n", n.toLong())
+            val state = MemoryConsolidationState()
+            val sessionsRoot = File(context.filesDir, "home/.kimi-code/sessions")
+            val scanner = MemorySessionScanner(sessionsRoot)
+            state.ingest(emptyList())
+            state.ingest(scanner.scan())
+            assertNotNull(state.activeBatch)
+            MemoryConsolidationStore(stateFile(context)).save(state)
+            File(sessionsRoot, "wm_workspace/session_2/agents/main/wire.jsonl").delete()
+
+            controller.onSettingsChanged()
+
+            awaitState(context) { it.activeBatch == null }
+            val skipped = MemoryConsolidationStore(stateFile(context)).load()
+            assertTrue(skipped.windowIds.isEmpty())
+            assertEquals(1L, skipped.handledRevision("session_1"))
             assertTrue(engine.requests.isEmpty())
         } finally {
             controller.close()
@@ -262,6 +348,7 @@ class MemoryConsolidationControllerTest {
             state.attachOrganizer(batch.id, engine.organizerId)
             state.markPromptSubmitted(batch.id)
             MemoryConsolidationStore(stateFile(context)).save(state)
+            writeBatchDraft(context, batch.id)
             engine.organizerActivity = "idle"
 
             controller.onSettingsChanged()
@@ -269,6 +356,91 @@ class MemoryConsolidationControllerTest {
             assertNotNull(engine.requests.singleOrNull {
                 it.path == "/api/v1/sessions/${engine.organizerId}" && it.method == "GET"
             })
+            assertFalse(engine.requests.any { it.method == "PUT" })
+        } finally {
+            controller.close()
+            engine.close()
+            KimiState.running = oldRunning
+            KimiState.port = oldPort
+            MemoryConsolidationSettings.setEnabled(context, false)
+        }
+    }
+
+    @Test fun completedOrganizerWithoutDraftIsRetriedInsteadOfMarkedOrganized() {
+        val context = RuntimeEnvironment.getApplication()
+        val engine = Engine(context)
+        val oldRunning = KimiState.running
+        val oldPort = KimiState.port
+        val controller = MemoryConsolidationController(context, engine.server.port, { true }, 600_000)
+        try {
+            prepare(context, engine)
+            for (n in 1..5) writeSession(context, "session_$n", n.toLong())
+            val state = MemoryConsolidationState()
+            val scanner = MemorySessionScanner(File(context.filesDir, "home/.kimi-code/sessions"))
+            state.ingest(emptyList())
+            state.ingest(scanner.scan())
+            val batch = state.activeBatch!!
+            writeSession(context, engine.organizerId, 6, prompt = null,
+                custom = JSONObject()
+                    .put("kimbox_role", "memory_consolidation")
+                    .put("kimbox_batch_id", batch.id))
+            state.attachOrganizer(batch.id, engine.organizerId)
+            state.markPromptSubmitted(batch.id)
+            MemoryConsolidationStore(stateFile(context)).save(state)
+            engine.organizerActivity = "idle"
+
+            controller.onSettingsChanged()
+            awaitState(context) {
+                it.activeBatch == null && it.windowIds.size == 5 && it.retryAfter > System.currentTimeMillis()
+            }
+            val missingDraft = MemoryConsolidationStore(stateFile(context)).load()
+            val retry = missingDraft.ingest(scanner.scan(), nowMs = missingDraft.retryAfter)!!
+            assertTrue(retry.id != batch.id)
+            assertTrue(retry.sources.none { it.previouslyOrganized })
+            assertFalse(engine.requests.any { it.method == "PUT" })
+        } finally {
+            controller.close()
+            engine.close()
+            KimiState.running = oldRunning
+            KimiState.port = oldPort
+            MemoryConsolidationSettings.setEnabled(context, false)
+        }
+    }
+
+    @Test fun failedOrganizerRequeuesSourcesWithoutMarkingThemOrganized() {
+        val context = RuntimeEnvironment.getApplication()
+        val engine = Engine(context)
+        val oldRunning = KimiState.running
+        val oldPort = KimiState.port
+        val controller = MemoryConsolidationController(context, engine.server.port, { true }, 600_000)
+        try {
+            prepare(context, engine)
+            for (n in 1..5) writeSession(context, "session_$n", n.toLong())
+            val state = MemoryConsolidationState()
+            val scanner = MemorySessionScanner(File(context.filesDir, "home/.kimi-code/sessions"))
+            state.ingest(emptyList())
+            state.ingest(scanner.scan())
+            val batch = state.activeBatch!!
+            writeSession(context, engine.organizerId, 6, prompt = null,
+                custom = JSONObject()
+                    .put("kimbox_role", "memory_consolidation")
+                    .put("kimbox_batch_id", batch.id))
+            state.attachOrganizer(batch.id, engine.organizerId)
+            state.markPromptSubmitted(batch.id)
+            MemoryConsolidationStore(stateFile(context)).save(state)
+            engine.organizerActivity = "idle"
+            engine.organizerOutcome = "failed"
+
+            controller.onSettingsChanged()
+            awaitState(context) {
+                it.activeBatch == null && it.windowIds.size == 5 && it.retryAfter > System.currentTimeMillis()
+            }
+            val failed = MemoryConsolidationStore(stateFile(context)).load()
+            assertEquals((1..5).map { "session_$it" }, failed.windowIds)
+            val retry = failed.ingest(scanner.scan(), nowMs = failed.retryAfter)!!
+            assertTrue(retry.id != batch.id)
+            assertEquals((1..5).map { "session_$it" }, retry.sourceIds)
+            assertTrue(retry.sources.none { it.previouslyOrganized })
             assertFalse(engine.requests.any { it.method == "PUT" })
         } finally {
             controller.close()
@@ -316,7 +488,7 @@ class MemoryConsolidationControllerTest {
         }
     }
 
-    @Test fun boundOrganizerMissingBeforeSubmissionFinishesBatchWithoutPut() {
+    @Test fun boundOrganizerMissingBeforeSubmissionRequeuesBatchWithoutPut() {
         val context = RuntimeEnvironment.getApplication()
         val engine = Engine(context)
         val oldRunning = KimiState.running
@@ -335,6 +507,9 @@ class MemoryConsolidationControllerTest {
 
             controller.onSettingsChanged()
             awaitState(context) { it.activeBatch == null }
+            val restored = MemoryConsolidationStore(stateFile(context)).load()
+            assertEquals((1..6).map { "session_$it" }, restored.windowIds)
+            assertTrue(restored.retryAfter > System.currentTimeMillis())
             assertTrue(engine.requests.isEmpty())
         } finally {
             controller.close()

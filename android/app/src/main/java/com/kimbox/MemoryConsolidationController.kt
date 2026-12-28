@@ -110,7 +110,12 @@ internal class MemoryConsolidationController(
             checkActive()
             val session = api.request("/api/v1/sessions/${URLEncoder.encode(organizerId, "UTF-8")}")
             if (isTerminal(session)) {
-                state.finishBatch(batch.id)
+                val completed = session.optString("last_turn_outcome") == "completed"
+                val successful = completed && batchDraftExists(batch)
+                if (completed && !successful) {
+                    Log.w(TAG, "memory consolidation organizer completed without its batch draft")
+                }
+                state.finishBatch(batch.id, successful = successful)
                 store.save(state)
             }
             return
@@ -119,7 +124,7 @@ internal class MemoryConsolidationController(
         val sources = try {
             sourcePaths(batch)
         } catch (_: IOException) {
-            state.finishBatch(batch.id)
+            state.skipBatch(batch.id)
             store.save(state)
             Log.w(TAG, "memory consolidation batch skipped because a source is unavailable")
             return
@@ -172,25 +177,37 @@ internal class MemoryConsolidationController(
     ): List<MemorySourcePaths> {
         val sessionsRootFile = sessionsRoot(appContext)
         val sessionsRoot = sessionsRootFile.canonicalFile
-        return batch.sourceIds.mapIndexed { index, id ->
-            val wire = File(batch.sourceWirePaths[index])
-            val state = File(batch.sourceStatePaths[index])
+        return batch.sources.map { source ->
+            val wire = File(source.wirePath)
+            val state = File(source.statePath)
             val sessionDir = wire.parentFile?.parentFile?.parentFile
                 ?: throw IOException("来源会话路径无效")
-            if (Files.isSymbolicLink(sessionsRootFile.toPath()) || sessionDir.name != id ||
+            if (Files.isSymbolicLink(sessionsRootFile.toPath()) || sessionDir.name != source.sessionId ||
                 !state.isFile || !wire.isFile ||
                 Files.isSymbolicLink(state.toPath()) || Files.isSymbolicLink(wire.toPath()) ||
                 !state.canonicalPath.startsWith(sessionsRoot.path + File.separator) ||
                 !wire.canonicalPath.startsWith(sessionsRoot.path + File.separator)
             ) {
-                throw IOException("来源会话 $id 已缺失或路径不安全")
+                throw IOException("来源会话 ${source.sessionId} 已缺失或路径不安全")
             }
-            MemorySourcePaths(id, state.canonicalPath, wire.canonicalPath)
+            MemorySourcePaths(
+                source.sessionId,
+                state.canonicalPath,
+                wire.canonicalPath,
+                revision = source.revision,
+                previouslyOrganized = source.previouslyOrganized,
+            )
         }
     }
 
     private fun saveIfChanged(state: MemoryConsolidationState, before: String) {
         if (state.toJson().toString() != before) store.save(state)
+    }
+
+    private fun batchDraftExists(batch: MemoryBatch): Boolean {
+        val drafts = File(appContext.filesDir,
+            "home/memory/agents/memory-organizer/drafts").listFiles().orEmpty()
+        return drafts.any { it.isFile && it.length() > 0L && it.name.endsWith("-${batch.id}.md") }
     }
 
     private fun checkActive() {
@@ -225,8 +242,8 @@ internal class MemoryConsolidationController(
                 val state = MemoryConsolidationStore(stateFile(context)).load()
                 val batch = state.activeBatch
                 when {
-                    batch == null -> "当前状态：已开启 · 下一批已积累 ${state.windowIds.size}/5 个会话"
-                    batch.promptSubmitted -> "当前状态：正在整理本批 5 个会话 · 后续已积累 ${state.windowIds.size} 个"
+                    batch == null -> "当前状态：已开启 · 下一批已积累 ${state.windowIds.size}/5 个版本"
+                    batch.promptSubmitted -> "当前状态：正在整理本批 5 个会话版本 · 后续已积累 ${state.windowIds.size} 个"
                     else -> "当前状态：等待启动本批整理 · 后续已积累 ${state.windowIds.size} 个"
                 }
             } catch (_: Exception) {
