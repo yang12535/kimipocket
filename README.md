@@ -21,6 +21,15 @@
 
 ---
 
+> [!WARNING]
+> **关于 Tower 模式**
+>
+> 日常使用建议保持 Tower 模式关闭，按需开启。目前已发现 Tower 状态文件损坏可能导致普通对话异常中断，即使切换新会话也可能受到影响。
+>
+> 该问题已在官方原版 Kimi Code 中复现并反馈至上游，详见 [kimi-code#7645](https://github.com/MoonshotAI/kimi-code/issues/7645)。
+
+---
+
 ## 特性
 
 | 特性 | 说明 |
