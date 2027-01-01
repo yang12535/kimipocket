@@ -75,13 +75,15 @@
 ```text
 APK
 ├── assets/runtime.pkg       # gzip tar：从真实跑通的 Termux 环境抽取的最小运行时
-│                            #   (node + npm + bash/coreutils/git + kimi-code 2.11.0)
+│                            #   (node + npm + bash/coreutils/git，保留 bin/kimi 软链接)
 │                            #   + apt/dpkg 包管理器（清华源，81 个包）
+├── assets/engine.pkg       # KCC 2.12.0 官方 npm 归档
 ├── assets/kimihome.pkg      # 初始 ~/.kimi-code（config.toml + region + 记忆模块提示词
 │                            #   AGENTS.md + kimipocket-update skill，无凭据）
 └── Kotlin App (无 androidx)
     ├── KimiService          # 前台服务：解压 runtime → 起 kimi web(127.0.0.1:17234)
     │                        #   + 变砖自愈（检测到运行时被破坏自动重解压，不动登录态）
+    ├── EngineInstaller      # KCC 独立校验、升级与中断恢复
     ├── RuntimeInstaller     # .pkg 解压器（符号链接/可执行位保留，路径逃逸防护）
     ├── MainActivity         # WebView 壳 + 首次部署进度 + 文件选择器/系统相机
     ├── TerminalActivity     # 原生本机终端
@@ -101,7 +103,7 @@ APK
 - **targetSdk 28**：规避 Android 10+ 对应用私有目录 exec 的限制（与 Termux 同策略；纯侧载分发，不受 Play targetSdk 要求约束）。这是刻意的平台取舍，也不引 androidx/Material。
 - **登录**：不烘凭据。kimi web 未登录时内置设备码页面（去登录/复制链接/设备码），授权方在任意设备打开链接、输入设备码完成授权，手机端自动轮询完成。
 - **OAuth 续期保护**：前台 Web 引擎退出时，先等待正在进行的续期及凭据保存（最多 105 秒）；应用私有日志只记录刷新 HTTP 状态，不记录 token。手动把引擎 npm 自升级到未验证的新版本会导致护栏失效并显示红色告警横幅（fail-open，不阻断使用），回退方法见「升级与数据保留」。
-- **任务完成通知**：适配内置 KCC 2.11.0 的会话活动协议与心跳断线退避，据此驱动后台完成通知；只在有活跃任务期间有界持锁，全部空闲即释放，不跟厂商省电策略硬扛。
+- **任务完成通知**：适配内置 KCC 的会话活动协议与心跳断线退避，据此驱动后台完成通知；只在有活跃任务期间有界持锁，全部空闲即释放，不跟厂商省电策略硬扛。
 - **工作目录与 HOME**：工作目录在 `Android/data/com.kimbox/files/workspace`（外部应用私有目录，可用「高级设置 → 导出文件」导出到公共目录）；`HOME` 留在应用私有目录，凭据不外泄。首次启动会把该默认 `workspace/` 登记为引擎的受信任目录（仅此一个目录，可在「高级设置」关闭或撤销，实现细节见 [DEVELOPMENT.md](DEVELOPMENT.md)）。
 
 ## 安全
@@ -131,7 +133,9 @@ APK
 
 ### 1. 运行时包（可选——也可以直接下载）
 
-不想从头做运行时，可运行 `./fetch-assets.sh [版本号]` 从 Releases 下载 `runtime.pkg` 与 `kimihome.pkg` 放入 `android/app/src/main/assets/`（默认模式会核对 Release 自带哈希与已跟踪的 `runtime/runtime.sha256` 一致，绝不修改可信清单）。
+当前开发分支运行 `bash scripts/stage-ci-assets.sh v0.6.0`。需要 gh、curl、GNU tar、gzip、Python 3 和 Node 24。脚本从旧版基础包移除 KCC，另取快照锁定的官方 npm 归档，校验三包后放入 Android 资产目录。
+
+发布对应三包后，可运行 `./fetch-assets.sh [版本号]` 从 Releases 下载 `runtime.pkg`、`engine.pkg` 与 `kimihome.pkg` 放入 `android/app/src/main/assets/`（默认模式会核对 Release 自带哈希与已跟踪的 `runtime/runtime.sha256` 一致，绝不修改可信清单）。
 
 <details>
 <summary>从零制作（需要一台已跑通 kimi-code 的 Termux 手机 + ssh 访问）</summary>
@@ -146,15 +150,16 @@ cd runtime
 #   4) ./merge-phone-dpkg-info.sh      # 合并手机 dpkg 元数据，补齐 .list/.md5sums/.conffiles
 #                                       # （md5sums 基于重写后的 staging 实算，dpkg -V 干净）
 #   5) ./pre-tar-check.sh              # 前置校验：钩子、apt 配置、包清单齐全才放行
-#   6) tar --numeric-owner --owner=0 --group=0 -czf runtime.pkg -C staging-final usr
+#   6) tar --exclude='usr/lib/node_modules/@moonshot-ai/kimi-code' --numeric-owner --owner=0 --group=0 -czf runtime.pkg -C staging-final usr
 #   7) 制作 kimihome.pkg（tar czf，内容是一个 .kimi-code/ 目录：
 #      config.toml 选默认模型、region 标记；不要放任何 token/凭据）
-cp runtime.pkg kimihome.pkg ../android/app/src/main/assets/
+#   8) 按构建输入快照下载并核对 KCC 的 npm tgz，命名为 engine.pkg
+cp runtime.pkg engine.pkg kimihome.pkg ../android/app/src/main/assets/
 ```
 
 </details>
 
-**只升级引擎**（不用重新从手机抽运行时）：解开上一版 `runtime.pkg`，只替换 `usr/lib/node_modules/@moonshot-ai/kimi-code/`，跑一遍 `pre-tar-check.sh` 再重新打包。注意 App 侧的通知协议、OAuth 护栏与页面注入只在 **KCC 2.11.0** 上验证通过，换版本前先实测，细节见 [DEVELOPMENT.md](DEVELOPMENT.md#构建)。
+**只升级引擎**时，把官方 `@moonshot-ai/kimi-code` npm 原始 tgz 存为 `engine.pkg`，保留归档顶层 `package/`。同步两份 `runtime.sha256`，运行 `python3 -B runtime/generate-build-input-snapshot.py`，核对许可、入口、OAuth 和市场钩子及手机页面。无需重新打包基础环境或改 `RUNTIME_VERSION`。
 
 ### 2. APK
 
@@ -177,7 +182,7 @@ EOF
 ./gradlew assembleRelease   # 产物: app/build/outputs/apk/release/app-release.apk
 ```
 
-`assembleRelease` 会强制校验两个 `.pkg` 资产存在且与 `runtime/runtime.sha256` 哈希一致，缺包或哈希不符直接失败，不会打出缺运行时的壳 APK。`release.keystore` / `signing.properties` 已在 .gitignore 中，不会进库。
+`assembleRelease` 会强制校验三个 `.pkg` 资产存在且与 `runtime/runtime.sha256` 哈希一致，缺包或哈希不符直接失败，不会打出缺运行时的壳 APK。`release.keystore` / `signing.properties` 已在 .gitignore 中，不会进库。
 
 > [!WARNING]
 > **升级安装要求签名一致**——换签名后旧用户必须卸载重装（数据会丢），正式发布后请固定使用同一 keystore。
@@ -185,17 +190,18 @@ EOF
 ## 升级与数据保留
 
 - **覆盖安装（同签名）**：只动 `usr/`（运行时）；`home/`（登录态、配置、记忆库 `~/memory`）与 `workspace/`（产出物）都保留。初始配置只在缺失时写入，升级永不覆盖已登录状态。
-- **运行时升级**：APK 内 `runtime.pkg` 变化时，下次启动会把旧 `usr/` 退役并全新解压，`home/` 不动。直接装进 `usr/` 的自装 apt 包会被重置——退役前自动生成差量备份，并在「设置 → 高级设置 → 环境迁移与备份」亮小红点，可一键复制迁移提示词交给 Agent 恢复。
+- **CI3 升级**保留基础环境 v10 和种子 v14。首次启动校验旧版原装 KCC 文件树，在同一目录暂存、检查并切换到 2.12.0，至少预留 96 MiB。保留 `bin/kimi` 链接、已装工具、配置和会话。自装或改过的引擎按原样保留。
+- **运行时升级**：基础运行时版本变化时，下次启动会把旧 `usr/` 退役并全新解压，`home/` 不动。直接装进 `usr/` 的自装 apt 包会被重置——退役前自动生成差量备份，并在「设置 → 高级设置 → 环境迁移与备份」亮小红点，可一键复制迁移提示词交给 Agent 恢复。
 - **持久安装环境约定**：需要跨运行时升级长期保留的工具/库，装到私有 `$HOME/usr/`（路径清单存 `$HOME/path.json`，配合种子 `work-env.sh` 合并进 PATH），重解压不受影响。细则见 [DEVELOPMENT.md](DEVELOPMENT.md#升级与数据保留)。
-- **引擎自升级（高风险，默认不建议）**：agent 可以 `npm i -g @moonshot-ai/kimi-code` 原地升级自身，但 App 侧适配只在 **KCC 2.11.0** 验证过。升坏了在「本机终端」执行 `npm i -g --prefix "$PREFIX" @moonshot-ai/kimi-code@2.11.0`，再到「高级设置 → 重启引擎」即可回退；靠覆盖安装或卸载重装是退不回去的（后者还丢登录态）。
+- **引擎自升级（高风险，默认不建议）**：agent 可以 `npm i -g @moonshot-ai/kimi-code` 原地升级自身，当前 App 按 **KCC 2.12.0** 适配。升坏了在「本机终端」执行 `npm i -g --prefix "$PREFIX" @moonshot-ai/kimi-code@2.12.0`，再到「高级设置 → 重启引擎」即可回退；靠覆盖安装或卸载重装是退不回去的（后者还丢登录态）。
 - **签名谱系（重要）**：v0.2.0 起更换了签名证书（旧 keystore 口令丢失作废）。旧证书 SHA-256：`8d145982…341e3`（v0.1.x）；新证书 SHA-256：`541e2a1f…0d51`（v0.2.0+）。**从 v0.1.x 升级必须先卸载再装**——卸载会清掉应用数据：登录态要重新授权；workspace 里的文件先备份。新谱系内（v0.2.0 起）覆盖安装一切保留。
 
 ## 发版约定
 
-- 版本提升：`versionCode` +1、`versionName` 跟上；`runtime.pkg` 内容变了就把 `RUNTIME_VERSION` +1（触发已装机重解压，home 保留）；种子 home 内容变了把 `SEED_VERSION` +1（老装机迁移新种子，用户改过的文件不覆盖）。
+- 版本提升：`versionCode` +1、`versionName` 跟上；基础环境需要重装时把 `RUNTIME_VERSION` +1（触发已装机重解压，home 保留）；种子 home 内容变了把 `SEED_VERSION` +1（老装机迁移新种子，用户改过的文件不覆盖）。
 - **应用内检查更新通道**：正式版只推正式版；spdev 预发布版可发现更新的 spdev 或同线正式版晋升；任何情况下都不把更旧的线上版本显示为升级。
 - **Release 简介标签**：简介开头的 `[标签]` 会被 App 的「设置 → 检查更新」解析展示（有新版时齿轮亮红点，用户点开看过即消）。标签只影响展示分类，不阻断任何流程。
-- Release 资产：`kimipocket-X.Y.Z.apk` + `kimipocket.apk`（稳定名副本）+ `runtime-X.Y.Z.pkg` + `kimihome-X.Y.Z.pkg`，简介附 SHA-256。
+- Release 资产：`kimipocket-X.Y.Z.apk` + `kimipocket.apk`（稳定名副本）+ `runtime-X.Y.Z.pkg` + `engine-X.Y.Z.pkg` + `kimihome-X.Y.Z.pkg`，简介附 SHA-256。
 - 发布前执行 `python3 -B scripts/verify-release.py` 做一致性自检；长期分支 `release/x.y.z` 与发布 tag `v<versionName>` 不共用同一字符串后缀。
 
 历次预发布的分支/PR 关系与验证记录见 [docs/history.md](docs/history.md)。

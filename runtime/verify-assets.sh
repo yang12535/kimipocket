@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 校验构建所需的 runtime.pkg / kimihome.pkg 是否存在且 SHA-256 与可信清单一致。
+# 校验构建所需的 runtime.pkg / kimihome.pkg / engine.pkg 是否存在且 SHA-256 与可信清单一致。
 # 用法: runtime/verify-assets.sh [ASSETS_DIR] [MANIFEST_FILE] [--allow-missing-only]
 # 默认清单为仓库已跟踪的 runtime/runtime.sha256（标准 sha256sum 格式，按文件名取哈希）。
 # --allow-missing-only：仅放行缺失/为空的 .pkg（供明确不需要可运行 APK 的原生回放）；
@@ -62,12 +62,13 @@ print_guidance() {
     version="${version:-<版本号>}"
     cat >&2 <<GUIDE_EOF
 
+当前开发分支从旧版资产构建三包可执行 bash scripts/stage-ci-assets.sh v0.6.0。
 解决方式（任选其一）：
   1) 若包哈希本就在可信清单内（只是本地未下载），执行普通拉取（默认不改清单）：
        export GITHUB_TOKEN=<有 public 读权限的 token>   # 可选；未认证 API 限 60 次/小时
        ./fetch-assets.sh $version
      若提示下载包哈希与可信清单不一致，说明该 Release 包与当前源码清单不配套，不要强改清单。
-  2) 手动把匹配清单的 runtime.pkg 与 kimihome.pkg 放入 $ASSETS_DIR/，并把仓库清单同步到 $ASSETS_DIR/runtime.sha256 后核对：
+  2) 手动把匹配清单的 runtime.pkg、kimihome.pkg 与 engine.pkg 放入 $ASSETS_DIR/，并把仓库清单同步到 $ASSETS_DIR/runtime.sha256 后核对：
        cp "$MANIFEST" "$ASSETS_DIR/runtime.sha256" && (cd "$ASSETS_DIR" && sha256sum -c runtime.sha256)
   注意：runtime/runtime.sha256 是可信哈希来源，禁止为绕过校验而盲目改成不配套包的哈希。
   仅修改源码 versionName 且确认 RUNTIME_VERSION 已同步调整的正式发布准备，才可显式用 ./fetch-assets.sh --update-manifest $version。
@@ -88,7 +89,7 @@ if [ ! -f "$BUNDLED_MANIFEST" ] || ! cmp -s "$MANIFEST" "$BUNDLED_MANIFEST"; the
 fi
 
 errors=0
-for name in runtime.pkg kimihome.pkg; do
+for name in runtime.pkg kimihome.pkg engine.pkg; do
     expected=$(lookup_manifest_hash "$MANIFEST" "$name" || true)
     if [ -z "$expected" ]; then
         echo "!! 清单 $MANIFEST 缺少 $name 的有效 SHA-256 记录（或存在冲突/非法记录）" >&2

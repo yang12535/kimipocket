@@ -73,7 +73,8 @@
       return 'subdialog';
     }
 
-    var closeBtn = settings.querySelector('.settings-region-header button') ||
+    var closeBtn = settings.querySelector('.settings-topbar button') ||
+      settings.querySelector('.settings-region-header button') ||
       settings.querySelector('.ui-dialog__close');
     if (deadline > 0 && Date.now() > deadline) return '';
     if (closeBtn) {

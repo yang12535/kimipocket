@@ -11,7 +11,7 @@
 # 只有显式 --update-manifest 且下载 tag 版本等于 build.gradle 的 versionName 时才允许更新
 # runtime/runtime.sha256 与 assets/runtime.sha256，并打印 git diff 与 RUNTIME_VERSION 提醒。
 #
-# 两包（以及需要更新的清单）先写入 .part.$$ 暂存并全部校验通过，再成对替换；任一替换
+# 三包（以及需要更新的清单）先写入 .part.$$ 暂存并全部校验通过，再一并替换；任一替换
 # 阶段失败或被信号打断都会按 had_* 状态回滚（无旧文件则撤回新文件，有旧文件则从 .bak 恢复；
 # 若恢复失败则保留 .bak 并打印路径供人工恢复）。设置 GITHUB_TOKEN 可缓解 API 限额。
 # 测试可用 GITHUB_API_BASE_URL 覆盖 API 根地址（默认 https://api.github.com）。
@@ -142,6 +142,7 @@ fi
 
 RUNTIME_PART="$DEST/runtime.pkg.part.$$"
 KIMIHOME_PART="$DEST/kimihome.pkg.part.$$"
+ENGINE_PART="$DEST/engine.pkg.part.$$"
 MANIFEST_TMP="$(dirname "$MANIFEST")/.runtime.sha256.part.$$"
 ASSET_MANIFEST_TMP="$DEST/runtime.sha256.part.$$"
 TMP_DIR=""
@@ -188,7 +189,7 @@ cleanup() {
             if [ "$rc" -eq 0 ]; then rc=1; fi
         fi
     fi
-    rm -f "$RUNTIME_PART" "$KIMIHOME_PART" "$MANIFEST_TMP" "$ASSET_MANIFEST_TMP" 2>/dev/null || true
+    rm -f "$RUNTIME_PART" "$KIMIHOME_PART" "$ENGINE_PART" "$MANIFEST_TMP" "$ASSET_MANIFEST_TMP" 2>/dev/null || true
     if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
         rm -rf "$TMP_DIR" 2>/dev/null || true
     fi
@@ -212,9 +213,10 @@ if [ "$UPDATE_MANIFEST" = "0" ]; then
         exit 1
     fi
     TRUSTED_RT_HASH=$(lookup_manifest_hash "$MANIFEST" "runtime.pkg" || true)
+    TRUSTED_ENGINE_HASH=$(lookup_manifest_hash "$MANIFEST" "engine.pkg" || true)
     TRUSTED_KH_HASH=$(lookup_manifest_hash "$MANIFEST" "kimihome.pkg" || true)
-    if [ -z "$TRUSTED_RT_HASH" ] || [ -z "$TRUSTED_KH_HASH" ]; then
-        echo "!! 可信清单 $MANIFEST 缺少 runtime.pkg 或 kimihome.pkg 的有效 SHA-256（或存在冲突）" >&2
+    if [ -z "$TRUSTED_ENGINE_HASH" ] || [ -z "$TRUSTED_RT_HASH" ] || [ -z "$TRUSTED_KH_HASH" ]; then
+        echo "!! 可信清单 $MANIFEST 缺少 engine.pkg、runtime.pkg 或 kimihome.pkg 的有效 SHA-256（或存在冲突）" >&2
         exit 1
     fi
     if [ ! -f "$ASSET_MANIFEST" ] || ! cmp -s "$MANIFEST" "$ASSET_MANIFEST"; then
@@ -415,21 +417,36 @@ if [ "$UPDATE_MANIFEST" = "0" ]; then
         echo "       ./fetch-assets.sh --update-manifest $VERSION" >&2
         exit 1
     fi
-    echo "已核对下载包与可信清单 $MANIFEST 完全一致（默认模式不修改任何清单文件）"
+    echo "已核对下载包与可信清单 $MANIFEST 中基础与种子包一致（默认模式不修改任何清单文件）"
+fi
+
+ENGINE_URL=$(find_asset_url "engine")
+ENGINE_NAME=$(find_asset_name "engine")
+if [ -z "$ENGINE_URL" ]; then
+    echo "!! Release 缺少 engine-*.pkg，旧版 v0.6.0 请用 bash scripts/stage-ci-assets.sh v0.6.0" >&2
+    exit 1
+fi
+download_and_verify "$ENGINE_URL" "$ENGINE_PART" "engine.pkg" "$ENGINE_NAME"
+if [ "$UPDATE_MANIFEST" = "0" ]; then
+    if [ "$VERIFIED_SHA" != "$TRUSTED_ENGINE_HASH" ]; then
+        echo "!! engine.pkg 与已跟踪可信清单不符" >&2
+        exit 1
+    fi
 else
     {
         printf '%s  runtime.pkg\n' "$RUNTIME_VERIFIED_SHA"
         printf '%s  kimihome.pkg\n' "$KIMIHOME_VERIFIED_SHA"
+        printf '%s  engine.pkg\n' "$VERIFIED_SHA"
     } > "$MANIFEST_TMP"
     chmod 0644 "$MANIFEST_TMP"
     cp "$MANIFEST_TMP" "$ASSET_MANIFEST_TMP"
 fi
 
-# 组织发布清单：默认模式只替换两个 .pkg；--update-manifest 额外原子替换两份清单
-P_PARTS=("$RUNTIME_PART" "$KIMIHOME_PART")
-P_TARGETS=("$DEST/runtime.pkg" "$DEST/kimihome.pkg")
-P_BAKS=("$DEST/.runtime.pkg.bak.$$" "$DEST/.kimihome.pkg.bak.$$")
-P_HAD=(-1 -1)
+# 组织发布清单：默认模式只替换三个 .pkg；--update-manifest 额外原子替换两份清单
+P_PARTS=("$RUNTIME_PART" "$KIMIHOME_PART" "$ENGINE_PART")
+P_TARGETS=("$DEST/runtime.pkg" "$DEST/kimihome.pkg" "$DEST/engine.pkg")
+P_BAKS=("$DEST/.runtime.pkg.bak.$$" "$DEST/.kimihome.pkg.bak.$$" "$DEST/.engine.pkg.bak.$$")
+P_HAD=(-1 -1 -1)
 if [ "$UPDATE_MANIFEST" = "1" ]; then
     P_PARTS+=("$MANIFEST_TMP" "$ASSET_MANIFEST_TMP")
     P_TARGETS+=("$MANIFEST" "$ASSET_MANIFEST")

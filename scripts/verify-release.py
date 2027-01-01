@@ -136,7 +136,7 @@ def check_release(args, runner=default_runner) -> dict:
     if manifest_repo.is_file() and manifest_assets.is_file():
         same = manifest_repo.read_bytes() == manifest_assets.read_bytes()
         record("runtime_sha256_manifests_identical", same, "runtime/runtime.sha256 vs APK assets/runtime.sha256")
-        if args.require_assets or (assets_dir / "runtime.pkg").exists() or (assets_dir / "kimihome.pkg").exists():
+        if args.require_assets or (assets_dir / "runtime.pkg").exists() or (assets_dir / "kimihome.pkg").exists() or (assets_dir / "engine.pkg").exists():
             rc, out, err = runner([
                 "bash", str(root / "runtime/verify-assets.sh"),
                 str(assets_dir), str(manifest_repo),
@@ -262,7 +262,7 @@ def main(argv=None):
     ap.add_argument("--notes", help="Release Notes 文件路径")
     ap.add_argument("--apk", help="APK 文件路径（计算 SHA-256 与大小）")
     ap.add_argument("--apk-sha256", help="已知 APK SHA-256（不传 --apk 时用于 notes 核对）")
-    ap.add_argument("--require-assets", action="store_true", help="强制要求 runtime.pkg/kimihome.pkg 存在并通过校验")
+    ap.add_argument("--require-assets", action="store_true", help="强制要求 runtime.pkg/kimihome.pkg/engine.pkg 存在并通过校验")
     ap.add_argument("--online", action="store_true", help="通过 gh 核对远端 Release prerelease/Latest/正文/target")
     ap.add_argument("--json-out", help="将 JSON 结果写入指定文件")
     args = ap.parse_args(argv)

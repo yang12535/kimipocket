@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /*
  * Issue #37：陈旧命令草稿自动弹出 slash 命令子弹窗护栏（draft-slash-menu-guard.js）
- * 浏览器端到端验证。默认自起隔离 KCC 2.11.0 实例（全新临时 HOME + 随机非 17234 loopback 端口），
+ * 浏览器端到端验证。默认自起隔离 KCC 2.12.0 实例（全新临时 HOME + 随机非 17234 loopback 端口），
  * 只使用合成草稿文本，不读取或操作用户真实账户、浏览器配置、手机或 17234 端口。
  *
  * 用法：
  *   node upstream-compat/tests/draft_slash_menu_verify.cjs
  *
  * 可选环境变量：
- *   KIMI_BIN               kimi CLI 入口 main.mjs 或二进制（建议指定打包版 2.11.0，默认 PATH 上的 kimi）
+ *   KIMI_BIN               kimi CLI 入口 main.mjs 或二进制（建议指定打包版 2.12.0，默认 PATH 上的 kimi）
  *   CHROME_BIN             Chrome 路径（默认 /usr/bin/google-chrome）
  *   PLAYWRIGHT_CORE        playwright-core 路径或模块名（默认 'playwright-core'，自动回退本目录 node_modules）
  *   SLASH_GUARD_VERIFY_DIR 临时目录父路径（默认 os.tmpdir()/kimipocket-draft-slash-verify，禁止仓库内）

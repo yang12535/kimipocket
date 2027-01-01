@@ -38,6 +38,14 @@
     state.intercepted += 1;
   }, true);
 
+  // 2.12 moved plugins out of the dialog. MobileAppShell (z-index 10)
+  // otherwise intercepts taps on the standalone extensions view.
+  var style = document.createElement('style');
+  style.textContent =
+    '.app.mobile > .ext-page { position:absolute; inset:0; z-index:11; }' +
+    '.app.mobile > .ext-page .ext-topbar { height:0; }';
+  document.head.appendChild(style);
+
   window[FLAG] = state;
   return 'installed';
 })()

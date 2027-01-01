@@ -1,4 +1,4 @@
-// Android 的 Node.js 将 process.platform 设为 android。KCC 2.11 只为插件市场
+// Android 的 Node.js 将 process.platform 设为 android。KCC 2.11/2.12 只为插件市场
 // 定义 darwin/win32/linux/cloud。仅在两处市场判定中按 Linux 匹配，不改客户端身份。
 import { registerHooks } from 'node:module';
 import { realpathSync, readFileSync } from 'node:fs';
@@ -24,7 +24,9 @@ function engineEntry() {
     if (!path.endsWith('/@moonshot-ai/kimi-code/dist/main.mjs')) return;
     const url = pathToFileURL(path);
     const pkg = JSON.parse(readFileSync(new URL('../package.json', url), 'utf8'));
-    if (pkg.name === '@moonshot-ai/kimi-code' && pkg.version === '2.11.0') return url.href;
+    if (pkg.name !== '@moonshot-ai/kimi-code') return;
+    if (pkg.version === '2.11.0') return url.href;
+    if (pkg.version === '2.12.0') return new URL('app.mjs', url).href;
   } catch {}
 }
 

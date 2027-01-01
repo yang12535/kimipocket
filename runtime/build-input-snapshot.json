@@ -1,9 +1,9 @@
 {
   "schema": "kimipocket-runtime-build-input-snapshot/v1",
   "provenance": {
-    "runtime_pkg_sha256": "bdae6570a80db1a14d0e4aaa79db161092c820b9d16be36c15bf3bc8ac6b78b9",
-    "runtime_pkg_bytes": 90842264,
-    "description": "从当前 runtime.pkg 实测提取的已安装包与 npm 包版本清单（非虚构快照）"
+    "runtime_pkg_sha256": "6c0284aaae9aafdeb5011e9dd2d092b5785e00bdb401f78be3c8c6e04fcaf542",
+    "runtime_pkg_bytes": 73027895,
+    "description": "从当前运行时资产实测提取的已安装包与 npm 包版本清单（非虚构快照）"
   },
   "apt": {
     "sources_list": [
@@ -424,7 +424,7 @@
       {
         "path": "usr/lib/node_modules/@moonshot-ai/kimi-code/package.json",
         "name": "@moonshot-ai/kimi-code",
-        "version": "2.11.0",
+        "version": "2.12.0",
         "license": "MIT"
       },
       {
@@ -1294,20 +1294,21 @@
     ],
     "installed_package_root_count": 145,
     "bundled_entry_file_sha256": {
-      "usr/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs": "b4b085fa27eb02f8917804cf4ce614ecaac916fea847e72b04f2dbec3727f71c"
+      "usr/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs": "68b2fc1a09d2e7dccc552de3ea55907b73c0a8a304dc8af1f3b44dd22a8f599f",
+      "usr/lib/node_modules/@moonshot-ai/kimi-code/dist/app.mjs": "6042b350dde24a92798e4e3359ebd645d3b545fbf2b522c3cee3de66a60a5139"
     },
     "kimi_code_tarball": {
       "package": "@moonshot-ai/kimi-code",
-      "version": "2.11.0",
-      "tarball_url": "https://registry.npmjs.org/@moonshot-ai/kimi-code/-/kimi-code-2.11.0.tgz",
-      "bytes": 17209520,
-      "sha256": "df597cbeddaea3a1b4ee370ddb2f5ac0b903d5ec419e93cc8259a7910a27437d",
-      "integrity_sha512": "sha512-iN2AVIKnSGhXGNMXM4KxAK65THA7dOoYxeX6lzoXOGdZlNLqXztQkEI+fys54z/PMjS2RDEq2YOv3jlHBi2Nqg=="
+      "version": "2.12.0",
+      "tarball_url": "https://registry.npmjs.org/@moonshot-ai/kimi-code/-/kimi-code-2.12.0.tgz",
+      "bytes": 18724339,
+      "sha256": "fbe99ca4097f0559e803e1b8d8a2ce302a4d2a221285e804f26e3d9bc988ffb7",
+      "integrity_sha512": "sha512-CwzKpU2oH05kj9FBQhbhbTJ6ggLFL09WgaCucv0wxQOc+0KerQaGlv+051R5cU/ryfjlFbMBi9uQzV3V8JNcGw=="
     }
   },
   "reproducibility_limitations_zh": [
     "Termux apt 源为滚动镜像（sources.list 指向清华 termux-main 等实时仓库），未按日期/快照 ID 冻结；未来重跑 extract-phone-runtime.sh / add-pkg-manager.sh 时镜像上的同名包可能已升级，只有镜像仍保留对应版本时才能按本快照 version 精确安装。",
     "add-pkg-manager.sh 每次从实时镜像下载 Packages.gz 解析依赖并拉取 deb；本快照记录了最终装入的 81 个包的确切版本，但已安装根文件系统无法反推 deb 下载包原始 SHA-256，故未填写未经逐包 deb 实测的 deb 哈希。",
-    "npm 全局安装未使用 package-lock.json；@moonshot-ai/kimi-code 为 esbuild 打包产物（dependencies 为空），其官方 tarball 的 sha256/sha512 已通过实测计算记录，可用于校验重装 tarball 是否一致，但重装过程不承诺生成逐字节相同的 runtime.pkg（tar 时间戳/文件顺序/钩子生成物会影响字节哈希）。"
+    "npm 全局安装未使用 package-lock.json；@moonshot-ai/kimi-code 以官方 npm 归档分发，其官方 tarball 的 sha256/sha512 已通过实测计算记录，可用于校验重装 tarball 是否一致，但重装过程不承诺生成逐字节相同的 runtime.pkg（tar 时间戳/文件顺序/钩子生成物会影响字节哈希）。"
   ]
 }

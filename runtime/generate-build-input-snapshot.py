@@ -3,8 +3,8 @@
 
 数据源全部来自真实本地产物，不臆造哈希：
 - runtime.pkg 内 dpkg status 的已安装包 name/version/architecture 与 sources.list；
-- runtime.pkg 内 npm package.json 的 name/version/license；
-- 可选的 kimi-code npm tarball（--kimi-npm-tarball）实测计算的 SHA-256 与 SHA-512 SRI。
+- runtime.pkg 与同目录 engine.pkg 内 npm package.json 的 name/version/license；
+- 分包时直接核对 engine.pkg 的 SHA-256 与 SHA-512 SRI。整包模式可另传 --kimi-npm-tarball。
 
 注意：本快照锁定的是「当时实际装进了运行时的版本」，不会把滚动 apt 镜像
 （如清华 termux-main）变成快照源；未来重跑手机端 extract/add-pkg-manager 脚本
@@ -115,6 +115,23 @@ def build_snapshot(
     apt_packages, sources_list, npm_pkgs, special_hashes = collect_from_runtime(runtime_pkg)
     kimi_version = next((p["version"] for p in npm_pkgs if p["name"] == "@moonshot-ai/kimi-code"), None)
 
+    # 分包后 engine.pkg 即官方 npm tgz，逻辑安装路径与旧快照一致。
+    if not kimi_version:
+        engine = runtime_pkg.with_name("engine.pkg")
+        if kimi_tarball and sha256_file(kimi_tarball) != sha256_file(engine):
+            raise ValueError("engine.pkg 与指定 npm tgz 不一致")
+        kimi_tarball = engine
+        prefix = "usr/lib/node_modules/@moonshot-ai/kimi-code/"
+        with tarfile.open(engine, "r:gz") as archive:
+            meta = json.load(archive.extractfile("package/package.json"))
+            if meta["name"] != "@moonshot-ai/kimi-code":
+                raise ValueError("engine.pkg 包名不符")
+            kimi_version = meta["version"]
+            npm_pkgs.append({"path": prefix + "package.json", "name": meta["name"],
+                             "version": kimi_version, "license": meta.get("license")})
+            npm_pkgs.sort(key=lambda item: item["path"])
+            for name in ("dist/main.mjs", "dist/app.mjs"):
+                special_hashes[prefix + name] = hashlib.sha256(archive.extractfile("package/" + name).read()).hexdigest()
     tarball_info = None
     if kimi_tarball is not None:
         if not kimi_tarball.is_file():
@@ -149,7 +166,7 @@ def build_snapshot(
         "provenance": {
             "runtime_pkg_sha256": sha256_file(runtime_pkg),
             "runtime_pkg_bytes": runtime_pkg.stat().st_size,
-            "description": "从当前 runtime.pkg 实测提取的已安装包与 npm 包版本清单（非虚构快照）",
+            "description": "从当前运行时资产实测提取的已安装包与 npm 包版本清单（非虚构快照）",
         },
         "apt": {
             "sources_list": sources_list,
@@ -166,7 +183,7 @@ def build_snapshot(
         "reproducibility_limitations_zh": [
             "Termux apt 源为滚动镜像（sources.list 指向清华 termux-main 等实时仓库），未按日期/快照 ID 冻结；未来重跑 extract-phone-runtime.sh / add-pkg-manager.sh 时镜像上的同名包可能已升级，只有镜像仍保留对应版本时才能按本快照 version 精确安装。",
             f"add-pkg-manager.sh 每次从实时镜像下载 Packages.gz 解析依赖并拉取 deb；本快照记录了最终装入的 {len(apt_packages)} 个包的确切版本，但已安装根文件系统无法反推 deb 下载包原始 SHA-256，故未填写未经逐包 deb 实测的 deb 哈希。",
-            "npm 全局安装未使用 package-lock.json；@moonshot-ai/kimi-code 为 esbuild 打包产物（dependencies 为空），其官方 tarball 的 sha256/sha512 已通过实测计算记录，可用于校验重装 tarball 是否一致，但重装过程不承诺生成逐字节相同的 runtime.pkg（tar 时间戳/文件顺序/钩子生成物会影响字节哈希）。",
+            "npm 全局安装未使用 package-lock.json；@moonshot-ai/kimi-code 以官方 npm 归档分发，其官方 tarball 的 sha256/sha512 已通过实测计算记录，可用于校验重装 tarball 是否一致，但重装过程不承诺生成逐字节相同的 runtime.pkg（tar 时间戳/文件顺序/钩子生成物会影响字节哈希）。",
         ],
     }
 

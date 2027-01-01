@@ -1,7 +1,7 @@
 // App-owned compatibility hook. Upstream package files and credentials stay untouched.
 // A rotated refresh token must reach storage before a normal Web shutdown exits.
 import { registerHooks } from 'node:module';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const KEY = Symbol.for('kimbox.oauth.lifecycle.v1');
@@ -101,11 +101,18 @@ if (process.env.KIMBOX_OAUTH_GUARD === '1') {
   let entry;
   try { entry = realpathSync(process.argv[1]); } catch {}
   if (entry?.endsWith('/@moonshot-ai/kimi-code/dist/main.mjs')) {
-    const entryUrl = pathToFileURL(entry).href;
+    const entryUrl = pathToFileURL(entry);
+    let target = entryUrl.href;
+    try {
+      const pkg = JSON.parse(readFileSync(new URL('../package.json', entryUrl), 'utf8'));
+      if (pkg.name === '@moonshot-ai/kimi-code' && pkg.version === '2.12.0') {
+        target = new URL('app.mjs', entryUrl).href;
+      }
+    } catch { /* retain legacy single-bundle detection */ }
     registerHooks({
       load(url, context, nextLoad) {
         const result = nextLoad(url, context);
-        if (url !== entryUrl || result.format !== 'module') return result;
+        if (url !== target || result.format !== 'module') return result;
         const source = typeof result.source === 'string' ? result.source : Buffer.from(result.source).toString('utf8');
         const patched = patchBundle(source);
         const eventName = patched === undefined ? 'unsupported_engine' : patched.diagnostics ? 'guard_enabled' : 'guard_enabled_no_diag';
