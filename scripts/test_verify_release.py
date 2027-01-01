@@ -102,6 +102,28 @@ class VerifyReleaseTest(unittest.TestCase):
     def check_names(self, res):
         return {c["name"]: c["ok"] for c in res["checks"]}
 
+    def test_manual_ci_suffix_preserves_source_version(self):
+        gradle = """
+            versionCode = 18
+            versionName = "0.6.0"
+            providers.gradleProperty("kimipocketCiBuild").orNull?.let { buildNumber ->
+                versionName = "${versionName}+ci.$buildNumber"
+            }
+        """
+        self.assertEqual(vr.parse_gradle_versions(gradle), (18, "0.6.0"))
+
+    def test_rejects_missing_or_ambiguous_source_version(self):
+        for names in [
+            ['${versionName}+ci.$buildNumber'],
+            ['0.6.0', '0.6.1'],
+            ['0.6.0', '${versionName}+ci.$buildNumber'],
+            ['0.6.0', '${versionName}+unexpected.$buildNumber'],
+            ['0.6.0', '${versionName}+ci.$buildNumber', '0.6.1'],
+        ]:
+            with self.subTest(names=names), self.assertRaises(ValueError):
+                vr.parse_gradle_versions("versionCode = 18\n" + "".join(
+                    f'versionName = "{name}"\n' for name in names))
+
     def test_all_green_offline_and_online(self):
         r = self.runner()
         r.release["body"] = self.good_notes
