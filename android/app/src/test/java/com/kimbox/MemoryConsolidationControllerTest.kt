@@ -137,6 +137,22 @@ class MemoryConsolidationControllerTest {
         assertTrue(diagnostics, completed)
     }
 
+    @Test fun thinkingRequiresAnExplicitOrganizerModel() {
+        val context = RuntimeEnvironment.getApplication()
+        try {
+            assertTrue(MemoryConsolidationSettings.setModelConfig(context, " ", "high"))
+            val defaults = MemoryConsolidationController.organizerConfig(context)
+            assertFalse(defaults.has("model"))
+            assertFalse(defaults.has("thinking"))
+            assertTrue(MemoryConsolidationSettings.setModelConfig(context, "custom-model", "high"))
+            val explicit = MemoryConsolidationController.organizerConfig(context)
+            assertEquals("custom-model", explicit.getString("model"))
+            assertEquals("high", explicit.getString("thinking"))
+        } finally {
+            MemoryConsolidationSettings.setModelConfig(context, "", "")
+        }
+    }
+
     @Test fun fifthSessionCreatesOneAutoSessionAndRepeatedPassDoesNotDuplicateIt() {
         val context = RuntimeEnvironment.getApplication()
         val engine = Engine(context)

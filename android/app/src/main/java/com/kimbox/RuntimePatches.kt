@@ -12,6 +12,8 @@ object RuntimePatches {
         "usr/libexec/kimbox-deb-rewrite.js",
         "usr/libexec/kimbox-deb-rewrite",
         "usr/libexec/kimbox-oauth-guard.mjs",
+        "usr/libexec/kimbox-marketplace.mjs",
+        "usr/libexec/kimbox-cli/kimi",
         "usr/etc/apt/apt.conf.d/99-kimbox"
     )
 
@@ -49,7 +51,7 @@ object RuntimePatches {
         try {
             for ((path, bytes) in files) {
                 changed.add(path)
-                write(File(context.filesDir, path), bytes, if (path.endsWith("kimbox-deb-rewrite")) 493 else 420)
+                write(File(context.filesDir, path), bytes, if (path.endsWith("kimbox-deb-rewrite") || path.endsWith("kimbox-cli/kimi")) 493 else 420)
             }
             write(marker, (version + "\n").toByteArray(), 384)
         } catch (error: Exception) {

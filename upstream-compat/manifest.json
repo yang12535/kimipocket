@@ -4,7 +4,7 @@
   "generatedAgainst": {
     "head": "56bf26f721ac427e8b425e1f97f9ff1802452f20",
     "branch": "release/0.5.5-spdev.3",
-    "note": "0.5.5-spdev.6 新增运行时重解压差量环境备份、小红点迁移提示与种子持久环境约定测试（App 自有 +17 项、+3 个测试类）。0.6.0 增加 1 项菜单说明迁移测试，dev 加入首次启动、会话面板返回与 OTG 测试后，基线 430 项（46 类），应用自有 319 项（39 类），兼容层 111 项（7 类）。baselineMeasured、profileMeta.measured* 和 verificationEvidence 保留上轮 376 项冻结矩阵的历史实测数据。",
+    "note": "0.5.5-spdev.6 新增运行时重解压差量环境备份、小红点迁移提示与种子持久环境约定测试（App 自有 +17 项、+3 个测试类）。0.6.0 增加 1 项菜单说明迁移测试，#37 后基线 477 项（53 类），应用自有 365 项（45 类），兼容层 112 项（8 类）。baselineMeasured、profileMeta.measured* 和 verificationEvidence 保留上轮 376 项冻结矩阵的历史实测数据。",
     "baselineMeasured": {
       "testDebugUnitTest": "376 tests / 40 classes / 0 failures / 0 errors / 0 skipped (no -I / -P / --tests filter)",
       "lintDebug": "0 errors, 0 fatal, 16 warnings",
@@ -267,6 +267,22 @@
       ]
     },
     {
+      "id": "draft-slash-menu",
+      "issue37": "恢复命令草稿时自动弹出菜单",
+      "category": "temporary-upstream-workaround",
+      "removalCondition": "在升级后的 KCC 实测本地与远控页恢复新建会话和已有会话草稿不再自动展开命令菜单，手动输入仍可打开。",
+      "files": [
+        "android/com/kimbox/upstreamcompat/DraftSlashCompat.kt",
+        "assets/upstream-compat/draft-slash-menu-guard.js",
+        "tests/draft_slash_menu_verify.cjs",
+        "tests/com/kimbox/DraftSlashCompatTest.kt"
+      ],
+      "removalProfiles": [
+        "remove_draft_slash_menu",
+        "remove_all_5_steps"
+      ]
+    },
+    {
       "id": "cjs-runner-and-test-infra",
       "issue36": "P2-4 验证脚本 runner 与依赖锁定",
       "category": "test-tooling-in-upstream-compat",
@@ -293,6 +309,17 @@
       ],
       "summary": "P1-1 已把核心 track/drain 锚点与诊断 RESPONSE/GRANT_HELPER 解耦（guard_enabled / guard_enabled_no_diag / unsupported_engine fail-open，UI 红横幅告警）；物理路径保持 usr/libexec/kimbox-oauth-guard.mjs，KimiService 通过 --import 挂载，删除文件必须先删 --import 否则 Node 启动失败。",
       "testsBaseline": "node --test runtime/tests/oauth-guard.test.mjs：带 KCC 2.11.0 bundle 8/8 pass、不带 7/7 pass；deb hooks 127 pass。"
+    },
+    {
+      "id": "android-marketplace-platform",
+      "category": "runtime-platform-adaptation-outside-folder",
+      "statusInManifest": "tracked-only-not-in-removalProfiles",
+      "files": [
+        "runtime/hooks/usr/libexec/kimbox-marketplace.mjs",
+        "runtime/hooks/usr/libexec/kimbox-cli/kimi",
+        "runtime/tests/marketplace.test.mjs"
+      ],
+      "summary": "仅限 Android 上的 KCC 2.11.0。官方市场识别 Android 并能安装 CLI 插件后，按 README 同时移除引擎和终端挂载。"
     }
   ],
   "appOwnedOrPermanentExclusions": [
@@ -434,8 +461,8 @@
       }
     },
     "remove_all_5_steps": {
-      "expectedRemovedTests": 111,
-      "expectedTestsFormula": "N_base - 111 (= N_app = 319)",
+      "expectedRemovedTests": 112,
+      "expectedTestsFormula": "N_base - 112 (= N_app)",
       "tasks": ":app:testDebugUnitTest + :app:lintDebug",
       "alsoVerifyLintDebug": true,
       "measuredTests": 269,
@@ -451,6 +478,12 @@
       "measuredLintSeverityCounts": {
         "Warning": 16
       }
+    },
+    "remove_draft_slash_menu": {
+      "expectedRemovedTests": 1,
+      "expectedTestsFormula": "N_base - 1",
+      "tasks": ":app:testDebugUnitTest",
+      "alsoVerifyLintDebug": false
     }
   },
   "removalProfiles": {
@@ -637,27 +670,6 @@
       },
       {
         "op": "replaceOnce",
-        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
-        "label": "p3 remove empty facade onPageFinished",
-        "old": "    @JvmStatic\n    fun onPageFinished(webView: WebView, url: String?) {\n    }\n",
-        "new": ""
-      },
-      {
-        "op": "replaceOnce",
-        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
-        "label": "p3 restore MA onPageFinished keep visit",
-        "old": "            override fun onPageFinished(view: WebView, url: String) {\n                injectThemeHook()\n                UpstreamCompat.onPageFinished(view, url)\n            }\n\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n",
-        "new": "            override fun onPageFinished(view: WebView, url: String) {\n                injectThemeHook()\n            }\n\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n"
-      },
-      {
-        "op": "replaceOnce",
-        "path": "android/app/src/main/java/com/kimbox/RemoteControlActivity.kt",
-        "label": "p3 remove RC onPageFinished hook",
-        "old": "                com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)\n",
-        "new": ""
-      },
-      {
-        "op": "replaceOnce",
         "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
         "label": "p3 remove official settings group",
         "old": "        // 供应商与模型统一从官方设置进入。保留原生 ProviderSheets，首页不再重复读配置。\n        sheet.group(null,\n            UpstreamCompat.settingsMenuRow(this, p, web) { sheet.dismiss() })\n\n",
@@ -763,27 +775,6 @@
         "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
         "label": "p1 remove keyboard facade call",
         "old": "        KeyboardSwipeCompat.onPageFinished(webView, url)\n",
-        "new": ""
-      },
-      {
-        "op": "replaceOnce",
-        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
-        "label": "p1 remove empty facade onPageFinished",
-        "old": "    @JvmStatic\n    fun onPageFinished(webView: WebView, url: String?) {\n    }\n",
-        "new": ""
-      },
-      {
-        "op": "replaceOnce",
-        "path": "android/app/src/main/java/com/kimbox/MainActivity.kt",
-        "label": "p1 restore MA onPageFinished keep visit",
-        "old": "            override fun onPageFinished(view: WebView, url: String) {\n                injectThemeHook()\n                UpstreamCompat.onPageFinished(view, url)\n            }\n\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n",
-        "new": "            override fun onPageFinished(view: WebView, url: String) {\n                injectThemeHook()\n            }\n\n            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {\n                super.doUpdateVisitedHistory(view, url, isReload)\n                UpstreamCompat.onVisitedHistoryChanged(this@MainActivity, view, url, palette.dark)\n            }\n"
-      },
-      {
-        "op": "replaceOnce",
-        "path": "android/app/src/main/java/com/kimbox/RemoteControlActivity.kt",
-        "label": "p1 remove RC onPageFinished hook",
-        "old": "                com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)\n",
         "new": ""
       }
     ],
@@ -1133,6 +1124,31 @@
         "label": "remove settings hierarchy bullet mention of autoTrust row",
         "old": "发送使用遥测、自动信任默认工作区、环境迁移与备份",
         "new": "发送使用遥测、环境迁移与备份"
+      }
+    ],
+    "remove_draft_slash_menu": [
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/DraftSlashCompat.kt"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/assets/upstream-compat/draft-slash-menu-guard.js"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/draft_slash_menu_verify.cjs"
+      },
+      {
+        "op": "deleteFile",
+        "path": "upstream-compat/tests/com/kimbox/DraftSlashCompatTest.kt"
+      },
+      {
+        "op": "replaceOnce",
+        "path": "upstream-compat/android/com/kimbox/upstreamcompat/UpstreamCompat.kt",
+        "label": "remove draft guard from facade",
+        "old": "        DraftSlashCompat.onPageFinished(webView, url)\n",
+        "new": ""
       }
     ]
   },

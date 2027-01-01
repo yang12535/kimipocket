@@ -11,18 +11,20 @@
 ```text
 upstream-compat/
 ├── README.md                         # 本文件：总览、拆除条件、精确手工拆除步骤与自动化拆除说明
-├── manifest.json                     # 机读清单：文件归属、原生/根 DEVELOPMENT.md 挂点锚点、8 个拆除 profile 的精确操作
+├── manifest.json                     # 机读清单：文件归属、原生/根 DEVELOPMENT.md 挂点锚点、9 个拆除 profile 的精确操作
 ├── WORKSPACE-TRUST.md                # 问题 5（默认工作区登记、自动信任与撤销恢复）根因、契约与安全边界
 ├── KEYBOARD-SWIPE.md                 # 问题 1（键盘滑光标）根因、边界与真机验收清单
 ├── DESKTOP-SETTINGS.md               # 问题 3（官方完整设置）桥接细节与验证记录
 ├── android/com/kimbox/upstreamcompat/
 │   ├── UpstreamCompat.kt             # 统一门面（原生层只调这一个对象；问题 5 的 12 个方法亦透传到这里）
+│   ├── DraftSlashCompat.kt           # #37 本机与官方远控来源校验及脚本注入
 │   ├── KeyboardSwipeCompat.kt        # 问题 1：加载并注入键盘护栏 JS
 │   ├── DeviceRoute.kt                # 问题 2：本地假 /devices/<id> 与官方 RC 链接分类（纯 Kotlin）
 │   ├── DeviceSwitchCompat.kt         # 问题 2：校验在线态后打开 RemoteControlActivity
 │   ├── DesktopSettingsCompat.kt      # 问题 3：打开官方 SettingsDialog / 防双开守卫 / 返回键分支
 │   └── WorkspaceTrustCompat.kt       # 问题 5：纯 Kotlin 决策核心（WorkspaceTrustCore）+ 官方 REST 网关 + SharedPreferences 策略存储
 ├── assets/upstream-compat/
+│   ├── draft-slash-menu-guard.js     # #37 恢复草稿时关闭命令菜单
 │   ├── composer-arrow-guard.js       # 问题 1：ProseMirror 水平方向键护栏
 │   ├── desktop-settings-open.js      # 问题 3：通过 Symbol('internal-page') 导航器打开设置
 │   ├── desktop-settings-guard.js     # 问题 3：设置弹层可见时拦截 Ctrl+, 防双弹层
@@ -32,9 +34,11 @@ upstream-compat/
     ├── package.json                  # 精确锁定 playwright-core 1.66.1（private: true），P2-4 一键验证脚本入口
     ├── package-lock.json             # npm lockfileVersion 3（含 integrity）
     ├── run-verify.cjs                # .cjs 预检与一键 runner（desktop-settings / keyboard / --preflight）
+    ├── draft_slash_menu_verify.cjs   # #37 独立 KCC + Chromium 本机和远控页面验证
     ├── keyboard_swipe_verify.cjs     # 问题 1 Chromium 复现 + 护栏验证
     ├── desktop_settings_verify.cjs   # 问题 3 真引擎 Chromium 验证
     ├── com/kimbox/
+    │   ├── DraftSlashCompatTest.kt                # #37 来源与注入范围
     │   ├── DeviceSwitchIssue36Test.kt              # Robolectric：问题 2 路由/门面行为（10 项，拆问题 2 时删除）
     │   ├── SettingsBridgeIssue36Test.kt            # Robolectric：问题 1+3 门面与 JS 资产注入（5 项，拆问题 1 或 3 时删除）
     │   ├── WorkspaceTrustIssue36Test.kt            # Robolectric：问题 5 HTTP 网关/预算/安全边界（13 项，拆问题 5 时删除）
@@ -45,8 +49,15 @@ upstream-compat/
         └── WorkspaceTrustCompatTest.kt            # 问题 5 纯 JVM 决策核心单测（52 项，拆问题 5 时删除）
 ```
 
+### #37 恢复命令草稿
+
+KCC 2.11.0 的新建会话草稿键为 `kimi-web.draft.__new__`。恢复草稿、刷新技能或在会话间切换时，命令面板可能自动展开。本机与内置远控复用 `UpstreamCompat.onPageFinished`，仅允许当前引擎的 loopback 端口和两个官方 HTTPS 远控域名。脚本只观察编辑器刚打开的命令菜单，通过编辑器 Esc 关闭，不清理草稿、快照或队列。主动编辑、输入法输入和「+ → 命令」保留上游行为。依赖 ProseMirror 的 ARIA 属性及近期输入事件，网页升级后需复测。
+
+在 `tests/` 运行 `npm ci`，再执行 `KIMI_BIN=/绝对路径/dist/main.mjs node draft_slash_menu_verify.cjs`。测试用临时 HOME，远控域名在 Chromium 内映射到隔离引擎，不接真实云端。上游修复后，在不注入脚本的本地和远控页确认新建、已有会话草稿均不会弹窗且手动输入正常，再执行 `remove_draft_slash_menu`。此项与问题 1、3 共享页面挂点。
+
 ### 目录外的上游相关护栏（`externalUpstreamWorkarounds`，不随本目录删除）
 
+- #37 的平台适配位于 `runtime/hooks/usr/libexec/kimbox-marketplace.mjs`，只在 Android 上对内置 KCC 2.11.0 的两个市场函数同时生效。版本或锚点不符时沿用原版。官方支持 Android 并通过 CLI 列表、安装及校验回归后，移除 `KimiService` 的市场导入、`RuntimeEnvironment` 的专用 PATH、`RuntimePatches` 中这两个文件的下发和执行权限设置，再删除适配脚本、`kimbox-cli/kimi`、市场单测、CI 内对应的测试参数及清单记录。
 - `runtime/hooks/usr/libexec/kimbox-oauth-guard.mjs` 及其测试属于 OAuth 刷新/停机排空的运行时护栏，位于 `runtime/` 而非本目录。它在 `manifest.json` 的 `externalUpstreamWorkarounds` 中仅作**存在性与说明登记（tracked-only）**，所有 `removalProfiles`（包括 `remove_all_5_steps`）都**不会删除它**。
 - **切勿只删文件而留挂载参数**：引擎是通过 `KimiService` 的 `NODE_OPTIONS` / `--import` 挂载该文件的，若手动删除 `kimbox-oauth-guard.mjs` 而保留 `--import` 路径，Node 进程会因找不到模块直接启动失败。要退役它必须同时清理启动参数与对应测试。
 - 同理，`com.termux` → `com.kimbox` 等长 deb 重写与 `patch_runtime.py`（包管理地基）、微信解析（问题 4）、P0-1 通知协议、P0-2 引擎恢复与自愈收紧、P0-3 SemVer 更新检查、P1 遥测开关/`about:blank` 停机窗口缓解、P2-6 资产哈希门禁都属于 App 自有修复或永久集成，**不在本目录也不随本目录拆除**（见 `manifest.json` 的 `appOwnedOrPermanentExclusions`）。
@@ -123,7 +134,7 @@ JS 护栏对编辑器内所有未被上游消费的水平方向键统一 `preven
 - `components` / `selfManagedFiles`：目录内全部文件的归属与拆除条件（`--check` 会扫描目录内是否存在未登记孤儿文件）；
 - `nativeHooks`（15 处）与 `rootDocsHooks`（根 `DEVELOPMENT.md` 的 R1/R2/R3 三块）：精确锚点、所在行号、所属特性与 `count == 1` 校验；
 - `sourceSets.exactBlock`：`android/app/build.gradle.kts` 的 sourceSet 挂载块；
-- `removalProfiles`：8 个可独立执行的拆除 profile 的精确有序操作（`deleteFile` / `deleteDirectory` / `replaceOnce`）。
+- `removalProfiles`：9 个可独立执行的拆除 profile 的精确有序操作（`deleteFile` / `deleteDirectory` / `replaceOnce`）。
 
 校验脚本 `tests/verify_manifest.py` 只用 Python 标准库（不写 `__pycache__` 请统一带 `-B`），提供三个动作：
 
@@ -139,24 +150,25 @@ python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --apply rem
 python3 -B upstream-compat/tests/verify_manifest.py --root /tmp/copy --check-removed remove_problem_5_only
 ```
 
-8 个 `removalProfiles` 一览（测试数相对未拆基线 `N_base` 的期望差值，dev 加入 OTG 测试后 `N_base = 430`（46 类），其中应用测试 319 项（39 类），兼容层测试 111 项（7 类）。上一轮冻结矩阵见下文《验证与真机未测边界》第 3 节）：
+9 个 `removalProfiles` 一览（测试数相对未拆基线 `N_base` 的期望差值，#37 后 `N_base = 477`（53 类），其中应用测试 365 项（45 类），兼容层测试 112 项（8 类）。上一轮冻结矩阵见下文《验证与真机未测边界》第 3 节）：
 
 | Profile 名 | 范围 | 操作数与删除测试类 / 测试数变化 |
 | --- | --- | --- |
 | `remove_problem_1_only` | 只拆问题 1（键盘护栏），保留 `UpstreamCompat.onPageFinished` 给问题 3 用 | 6 个操作（5 `deleteFile` + 1 `replaceOnce`）；删 `SettingsBridgeIssue36Test.kt`（首用例断言键盘护栏资产注入），`N_base - 5` |
 | `remove_problem_3_only` | 只拆问题 3（完整设置桥），保留键盘护栏 | 13 个操作（7 `deleteFile` + 6 `replaceOnce`）；删 `SettingsBridgeIssue36Test.kt`（引用已删设置门面方法），`N_base - 5` |
-| `remove_problem_1_then_3` | 先 1 后 3 组合拆 | 21 个操作（11 `deleteFile` + 10 `replaceOnce`）；删问题 1/3 文件与 `SettingsBridgeIssue36Test.kt`，清空门面 `onPageFinished` 及两处 Activity 挂点，`N_base - 5` |
-| `remove_problem_3_then_1` | 先 3 后 1 组合拆（已实测 apply 后与上一 profile 全目录源文件 SHA-256 逐字节一致） | 21 个操作（11 `deleteFile` + 10 `replaceOnce`）；同上，`N_base - 5` |
+| `remove_problem_1_then_3` | 先 1 后 3 组合拆 | 18 个操作（11 `deleteFile` + 7 `replaceOnce`）；删问题 1/3 文件与 `SettingsBridgeIssue36Test.kt`，保留 #37 所需的门面 `onPageFinished` 及两处 Activity 挂点，`N_base - 5` |
+| `remove_problem_3_then_1` | 先 3 后 1 组合拆（已实测 apply 后与上一 profile 全目录源文件 SHA-256 逐字节一致） | 18 个操作（11 `deleteFile` + 7 `replaceOnce`）；同上，`N_base - 5` |
 | `remove_problem_2_local_fake_only` | 只停用本地假 `/devices/<id>` 切换（`LocalFakeDevice -> false`），保留官方 RC 链接进内置远控 | 4 个操作（1 `deleteFile` + 3 `replaceOnce`）；删 `DeviceSwitchIssue36Test.kt`（含本地假切换行为断言），保留 `DeviceRouteTest.kt` 7 项，`N_base - 10` |
 | `remove_problem_2_entirely` | 整组拆问题 2（本地假切换 + 官方 RC 链接内置路由） | 8 个操作（4 `deleteFile` + 4 `replaceOnce`）；删 `DeviceRouteTest.kt`（7）+ `DeviceSwitchIssue36Test.kt`（10），`N_base - 17` |
 | `remove_problem_5_only` | 只拆问题 5（默认工作区自动信任/撤销/开关/提示），问题 1/2/3 保留 | 19 个操作（6 `deleteFile` + 13 `replaceOnce`）；删 `WorkspaceTrustCompat.kt` + 4 个信任测试类（`WorkspaceTrustCompatTest` 52 + `WorkspaceTrustIssue36Test` 13 + `WorkspaceTrustSettingsIssue36Test` 22 + `OfflineRevocationNativeIssue36Test` 2 = 89）+ `WORKSPACE-TRUST.md`，移除门面 12 个信任方法与 KS/MA 全部信任挂点，并更新根 `DEVELOPMENT.md` 4 处，`N_base - 89` |
-| `remove_all_5_steps` | 整目录一次拆净（含上表全部内容 + 问题 2 + `.cjs` 依赖三件套记账） | 24 个操作（3 `deleteFile` + 1 `deleteDirectory` + 20 `replaceOnce`）；删除整个 `upstream-compat/`，清理 Gradle sourceSet、MA/RC/KS 全部挂点与根 `DEVELOPMENT.md` 6 处，`N_base - 111`（只剩 `app/src/test` 的 39 类 319 项自有测试） |
+| `remove_draft_slash_menu` | 只拆 #37 的命令草稿补丁 | 4 个 `deleteFile` 和 1 个 `replaceOnce`，`N_base - 1` |
+| `remove_all_5_steps` | 整目录一次拆净（含上表全部内容 + 问题 2 + `.cjs` 依赖三件套记账） | 24 个操作（3 `deleteFile` + 1 `deleteDirectory` + 20 `replaceOnce`）；删除整个 `upstream-compat/`，清理 Gradle sourceSet、MA/RC/KS 全部挂点与根 `DEVELOPMENT.md` 6 处，`N_base - 112`（只剩 `app/src/test` 的 45 类 365 项自有测试） |
 
 注意：
 - 若 profile 已把 `upstream-compat/` 整目录删掉，请从未拆副本引用脚本并通过 `--manifest` 传入清单路径：
   `python3 -B <intact>/upstream-compat/tests/verify_manifest.py --root <target> --manifest <intact>/upstream-compat/manifest.json --check-removed remove_all_5_steps`
 - `check_removed` 会核对：profile 禁用 token 在原生挂点文件/根 `DEVELOPMENT.md`（p5/full 还含门面与 `build.gradle.kts`）零残留、所有 `deleteFile`/`deleteDirectory` 目标不存在、所有 `replaceOnce` 的 `new` 已就位且 `old` 不再残留（当 `old` 不属于 `new` 子串时）、`profileMeta.expectedRemovedTests` 已登记。`--apply` 与 `--check-removed` 均可用 `--manifest <path>` 指定外部清单。
-- 手工单拆时若想组合拆 1 和 3，直接跑 `remove_problem_1_then_3` 或 `remove_problem_3_then_1` 即可保证 `UpstreamCompat.onPageFinished` 与两处 Activity 挂点收敛干净。
+- 同时拆问题 1 和 3 请用下文组合 profile，保留 #37 命令草稿需要的共享页面挂点。
 
 ## 整目录一次拆净（官方全部修复后）
 
@@ -594,7 +606,7 @@ rg -n "UpstreamCompat|upstreamcompat|WorkspaceTrustCompat|WorkspaceTrustCore|rev
 说明：
 - `SettingsBridgeIssue36Test.kt` 共 5 项（第 1 项同时断言 `__kimboxImeArrowGuardV1` 键盘护栏与桌面设置护栏经 `UpstreamCompat.onPageFinished` 注入，后 4 项测问题 3 设置桥）：保留它而拆问题 1 会让第 1 项断言失败；为避免单方法删改脆弱性采用整文件 `deleteFile`（因此拆问题 1 会顺带移除该文件内 4 项问题 3 用例，测试数减少 5 而非 1）。
 - 只拆问题 1 后 `UpstreamCompat.onPageFinished` 内仍保留问题 3 的 `DesktopSettingsCompat.onPageFinished(webView, url)`，因此**保留**门面 `onPageFinished` 方法与 `MainActivity`/`RemoteControlActivity` 两处挂点不动。
-- 若之后还要拆问题 3，直接用组合 profile `remove_problem_1_then_3` 或 `remove_problem_3_then_1`（或在其后按「只拆问题 3」执行并把已变空的门面 `onPageFinished` 及两处 Activity 挂点清掉——组合 profile 已自动包含这些清理）。
+- 同时拆问题 1 和 3 请用下文组合 profile，保留 #37 命令草稿需要的共享页面挂点。
 
 ### 只拆问题 3（官方完整设置桥接）
 
@@ -707,7 +719,7 @@ rg -n "UpstreamCompat|upstreamcompat|WorkspaceTrustCompat|WorkspaceTrustCore|rev
 说明：
 - 必须连同 `openOfficialSettings` / `settingsMenuRow` / `handleBackPressed` 3 个门面方法及门面 `onPageFinished` 里的 `DesktopSettingsCompat.onPageFinished(webView, url)` 一行一起删，漏删任一处都会编译失败。
 - 拆后 `UpstreamCompat.onPageFinished` 内仍剩 `KeyboardSwipeCompat.onPageFinished(webView, url)`（问题 1 未拆），所以**保留** `UpstreamCompat.onPageFinished` 方法与 `MainActivity`/`RemoteControlActivity` 两处挂点不动；`SettingsBridgeIssue36Test.kt` 因引用已删的问题 3 门面方法而整文件删除（5 项）。
-- 若问题 1 也要一起拆，用 `remove_problem_1_then_3` 或 `remove_problem_3_then_1` 自动把已清空的门面 `onPageFinished` 与两处 Activity 挂点一次收敛干净。
+- 同时拆问题 1 和 3 请用下文组合 profile，保留 #37 命令草稿需要的共享页面挂点。
 
 ### 只拆问题 2 的临时「本地假切换」部分（官方已含 #6959；保留 `OfficialRcDevice` 长期路由）
 
@@ -1206,9 +1218,9 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 
 ### 组合拆问题 1 与问题 3（两种顺序等价）
 
-组合拆问题 1 和问题 3 时，手工顺序执行上面的「只拆问题 1」与「只拆问题 3」容易遗漏已清空的门面 `onPageFinished` 空壳方法与 Activity 挂点，推荐直接使用机读 profile：
+两个组合 profile 都保留 #37 命令草稿使用的门面与两处 Activity 挂点。
 
-- `remove_problem_1_then_3`（先 1 后 3）与 `remove_problem_3_then_1`（先 3 后 1）：各 **21 个操作**（11 个 `deleteFile` + 10 个 `replaceOnce`）。两者删除文件集相同（`SettingsBridgeIssue36Test.kt` 去重后 11 个文件），替换覆盖门面键盘/设置方法、门面 `onPageFinished` 空壳整体移除、`MainActivity` 的 `onPageFinished`/`doUpdateVisitedHistory`/`model`/`onBackPressed` 与 `RemoteControlActivity` 挂点清理。
+- `remove_problem_1_then_3`（先 1 后 3）与 `remove_problem_3_then_1`（先 3 后 1）各执行 18 个操作，删除 11 个文件并替换 7 处锚点，交叉测试类只删除一次。
 - 已实测两个 profile `--apply` 后全目录逐文件 SHA-256 **完全一致**，`--check-removed` 均 PASS，测试数均为 `N_base - 5`。
 
 ## 验证与真机未测边界

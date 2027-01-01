@@ -73,6 +73,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
             ".kimi-code/skills/kimipocket-update/SKILL.md",
             ".kimi-code/skills/memory-init/SKILL.md",
             ".kimi-code/skills/memory-organizer/SKILL.md",
+            ".kimi-code/skills/memory-recall/SKILL.md",
             ".kimi-code/work-env.sh",
         )
         val bos = ByteArrayOutputStream()
@@ -285,7 +286,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
         assertEquals(String(newAgents), File(seedDir, "AGENTS.md").readText())
         assertArrayEquals(newWorkEnv, File(seedDir, "work-env.sh").readBytes())
         assertTrue(File(seedDir, "skills/memory-organizer/SKILL.md").isFile)
-        assertEquals("13\n", File(seedDir, ".seed_version").readText())
+        assertEquals("14\n", File(seedDir, ".seed_version").readText())
 
         // 用户改过 AGENTS.md 后，即使未来 SEED_VERSION 再变也不覆盖；删掉 work-env.sh 仍应补种
         File(seedDir, "AGENTS.md").writeText("用户自定义提示词，别覆盖我")
@@ -294,7 +295,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
         RuntimeInstaller.ensureAgentsMd(ctx)
         assertEquals("用户自定义提示词，别覆盖我", File(seedDir, "AGENTS.md").readText())
         assertArrayEquals(newWorkEnv, File(seedDir, "work-env.sh").readBytes())
-        assertEquals("13\n", File(seedDir, ".seed_version").readText())
+        assertEquals("14\n", File(seedDir, ".seed_version").readText())
     }
 
     @Test
@@ -315,7 +316,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
 
         assertEquals(File(current, guide).readText(), File(seedDir, guide).readText())
         assertEquals(custom, File(seedDir, "work-env.sh").readText())
-        assertEquals("13\n", File(seedDir, ".seed_version").readText())
+        assertEquals("14\n", File(seedDir, ".seed_version").readText())
     }
 
     @Test
@@ -339,7 +340,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
         val upgraded = File(seedDir, "AGENTS.md").readBytes()
         assertArrayEquals(File(repoStaging, ".kimi-code/AGENTS.md").readBytes(), upgraded)
         assertEquals("原厂新版已有完整 HOME 规则，不能再追加短块", 0, markerCount(upgraded))
-        assertEquals("官方 v8 AGENTS.md 哈希在 KNOWN_SEED_HASHES 中，必须自动升级为新种子", 13, File(seedDir, ".seed_version").readText().trim().toInt())
+        assertEquals("官方 v8 AGENTS.md 哈希在 KNOWN_SEED_HASHES 中，必须自动升级为新种子", 14, File(seedDir, ".seed_version").readText().trim().toInt())
         assertEquals("用户改过的 work-env.sh 绝不覆盖", customWorkEnv, File(seedDir, "work-env.sh").readText())
         assertTrue(File(seedDir, "work-env.sh.seedhash").isFile)
     }
@@ -381,7 +382,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
         assertArrayEquals("旧官方原文必须先追加保护，不能被种子覆盖", original, migrated.copyOfRange(0, original.size))
         assertEquals(1, markerCount(migrated))
         assertHomeRuleContent(migrated)
-        assertEquals("13\n", File(seedDir, ".seed_version").readText())
+        assertEquals("14\n", File(seedDir, ".seed_version").readText())
     }
 
     @Test
@@ -390,7 +391,9 @@ class RuntimeUpgradeEnvBackupIssueTest {
             System.getProperty("kimipocket.stagingHomeDir")!!,
             ".kimi-code/AGENTS.md",
         ).readText()
-        val v055 = current
+        val v060 = current.lines().filterNot { it.contains("`memory-recall`") }.joinToString("\n")
+        assertEquals("b618c59e4b7426da7ba80d191a72399931ea69c99540b7e65b2d0c1062937bd8", sha256Hex(v060.toByteArray()))
+        val v055 = v060
             .replace(
                 "并在「设置」悬浮钮、「高级设置」和「环境迁移与备份」亮小红点提示",
                 "并在「设置」悬浮钮和「维护 → 环境迁移与备份」亮小红点提示",
@@ -402,7 +405,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
             sha256Hex(v055),
         )
 
-        for (official in listOf(v055, current.toByteArray())) {
+        for (official in listOf(v055, v060.toByteArray(), current.toByteArray())) {
             val agents = File(ctx.filesDir, "home/.kimi-code/AGENTS.md")
             agents.parentFile!!.mkdirs()
             agents.writeBytes(official)
@@ -410,6 +413,34 @@ class RuntimeUpgradeEnvBackupIssueTest {
             assertArrayEquals(official, agents.readBytes())
             assertEquals(0, markerCount(agents.readBytes()))
         }
+    }
+
+    @Test
+    fun recallSeedUpgradesOfficialInstructionsAndPreservesCustomFiles() {
+        val seed = File(ctx.filesDir, "home/.kimi-code").apply { mkdirs() }
+        val agents = File(seed, "AGENTS.md")
+        val factory = File(System.getProperty("kimipocket.stagingHomeDir")!!, ".kimi-code/AGENTS.md").readText()
+        val previous = factory.lines().filterNot { it.contains("`memory-recall`") }.joinToString("\n")
+        agents.writeText(previous)
+        File(seed, ".seed_version").writeText("13\n")
+        RuntimeInstaller.ensureHome(ctx)
+        assertEquals(factory, agents.readText())
+        assertEquals(1, factory.lines().count { it.contains("`memory-recall`") })
+        val skill = File(seed, "skills/memory-recall/SKILL.md")
+        val content = skill.readText()
+        for (key in listOf("name: memory-recall", "kimipocket-auto-memory-begin", "memory-organizer/drafts/",
+                "updatedAt", "并发冲突未合并", "只读")) assertTrue(key, content.contains(key))
+
+        val custom = previous + "\n自定义规则"
+        agents.writeText(custom)
+        skill.writeText("自己的查阅规则")
+        File(seed, ".seed_version").writeText("13\n")
+        RuntimeInstaller.ensureHome(ctx)
+        assertEquals(custom, agents.readText())
+        assertEquals("自己的查阅规则", skill.readText())
+        assertTrue(skill.delete())
+        RuntimeInstaller.ensureHome(ctx)
+        assertEquals(content, skill.readText())
     }
 
     @Test
@@ -423,7 +454,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
         ).readBytes()
         assertArrayEquals(factory, agents)
         assertEquals(0, markerCount(agents))
-        assertEquals("13\n", File(ctx.filesDir, "home/.kimi-code/.seed_version").readText())
+        assertEquals("14\n", File(ctx.filesDir, "home/.kimi-code/.seed_version").readText())
     }
 
     @Test

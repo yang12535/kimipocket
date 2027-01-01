@@ -47,8 +47,12 @@ jobs:
       - name: Gradle wrapper validation
         uses: gradle/actions/wrapper-validation@v4
 
-      - name: OAuth guard Node tests
-        run: node --test runtime/tests/oauth-guard.test.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: OAuth and marketplace Node tests
+        run: node --test runtime/tests/oauth-guard.test.mjs runtime/tests/marketplace.test.mjs
 
       - name: Deb rewrite hook tests
         run: bash runtime/tests/run-hook-tests.sh

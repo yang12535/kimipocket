@@ -172,7 +172,6 @@ class RemoteControlActivity : Activity() {
                 remoteSessionActive = remoteSessionActive || Uri.parse(url).getQueryParameter("rc") == "1"
                 CookieManager.getInstance().flush()
                 installNotificationHook()
-                maybeRenameOwnDevice()
                 scheduleAuthorizationCheck(0)
                 com.kimbox.upstreamcompat.UpstreamCompat.onPageFinished(view, url)
             }
@@ -297,7 +296,6 @@ class RemoteControlActivity : Activity() {
                     CookieManager.getInstance().flush()
                     clearAuthorization()
                     installNotificationHook()
-                    maybeRenameOwnDevice()
                     toast("远程控制已登录")
                 }
                 "\"ended\"" -> {
@@ -371,35 +369,6 @@ class RemoteControlActivity : Activity() {
     private fun scheduleIdleClose() {
         handler.removeCallbacks(idleClose)
         if (!resumed && remoteSessionActive && fileChooser?.isPending != true && pendingAuthorizationUrl == null) handler.postDelayed(idleClose, IDLE_TIMEOUT_MS)
-    }
-
-    private fun maybeRenameOwnDevice() {
-        val id = intent.getStringExtra("rename_device_id").orEmpty()
-        val alias = intent.getStringExtra("device_alias").orEmpty().trim()
-        val current = web.url.orEmpty()
-        if (id.isBlank() || alias.isBlank() || !validEntry(current)) return
-        val origin = "https://${Uri.parse(current).host}"
-        val quotedId = JSONObject.quote(id)
-        val quotedAlias = JSONObject.quote(alias)
-        web.evaluateJavascript("""
-            (() => {
-              if (location.origin !== '$origin') return;
-              fetch('/v1/remote/devices', {credentials: 'same-origin', cache: 'no-store', redirect: 'error'})
-                .then(r => r.ok ? r.json() : null)
-                .then(j => {
-                  if (!j || !Array.isArray(j.devices)) return null;
-                  const device = j.devices.find(d => d.device_id === $quotedId);
-                  if (!device) return null;
-                  const current = String(device.alias || '').trim();
-                  if (current && current.toLowerCase() !== 'localhost') return null;
-                  return fetch('/v1/remote/devices/' + encodeURIComponent($quotedId), {
-                    method: 'PATCH', credentials: 'same-origin', redirect: 'error',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({alias: $quotedAlias})
-                  });
-                }).catch(() => {});
-            })()
-        """.trimIndent(), null)
     }
 
     private fun openBrowser(url: String) {

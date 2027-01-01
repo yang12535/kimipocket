@@ -32,9 +32,9 @@ class KimiService : Service() {
         // 设置页手动恢复/撤销默认工作区信任（不重启引擎，复用当前进程 token）
         const val ACTION_TRUST_WORKSPACE = "com.kimbox.action.TRUST_WORKSPACE"
         const val ACTION_UNTRUST_WORKSPACE = "com.kimbox.action.UNTRUST_WORKSPACE"
-        const val ACTION_MEMORY_SETTINGS_CHANGED = "com.kimbox.action.MEMORY_SETTINGS_CHANGED"
         // true 表示 UI 已同步落盘的 pending-only 撤销 worker；缺省/false 表示外部服务请求的全新 fresh 撤销
         const val EXTRA_PENDING_ONLY_REVOKE = "com.kimbox.extra.PENDING_ONLY_REVOKE"
+        const val ACTION_MEMORY_SETTINGS_CHANGED = "com.kimbox.action.MEMORY_SETTINGS_CHANGED"
         private const val REQ_RESTART = 1
 
         // 固定端口让 WebView 的 localStorage（同源按端口隔离）在重启后仍然有效；
@@ -89,8 +89,8 @@ class KimiService : Service() {
         when (intent?.action) {
             ACTION_TRUST_WORKSPACE -> triggerDefaultWorkspaceTrust()
             ACTION_UNTRUST_WORKSPACE -> revokeDefaultWorkspaceTrust(intent?.getBooleanExtra(EXTRA_PENDING_ONLY_REVOKE, false) ?: false)
-            ACTION_MEMORY_SETTINGS_CHANGED -> memoryConsolidation?.onSettingsChanged()
         }
+        if (intent?.action == ACTION_MEMORY_SETTINGS_CHANGED) memoryConsolidation?.onSettingsChanged()
         if (!engineThreadRunning) {
             wakeController().beginStartupProtection()
             stopped = false
@@ -562,9 +562,11 @@ class KimiService : Service() {
         }
         bannerPort = null
 
+        val marketplace = File(prefix, "libexec/kimbox-marketplace.mjs")
         val pb = ProcessBuilder(
             "${prefix.path}/bin/node",
             "--import", "${prefix.path}/libexec/kimbox-oauth-guard.mjs",
+            *if (marketplace.isFile) arrayOf("--import", marketplace.path) else emptyArray(),
             "${prefix.path}/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs",
             "web",
             "--port", port.toString(),
