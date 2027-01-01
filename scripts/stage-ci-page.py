@@ -40,6 +40,7 @@ MAX_PR_LOOKUP_COMMITS = 15
 CST8 = timezone(timedelta(hours=8), "UTC+8")
 MERGE_PR_RE = re.compile(r"^Merge pull request #(\d+)\b")
 MERGE_ANY_RE = re.compile(r"^Merge (?:pull request|branch)\b")
+VERSION_CI_RE = re.compile(r"\d+\.\d+\.\d+(?:-[\w.-]+)?\+ci\.\d+")
 
 
 def find_tool(name):
@@ -180,8 +181,8 @@ def sanitize_cached_entry(item):
         if msg:
             commits.append({"sha": c["sha"], "message": msg})
     version = clean_text(item.get("version"), 80)
-    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[\w.-]+)?\+ci\.\d+", version):
-        version = f"+ci.{run_number}"
+    if not VERSION_CI_RE.fullmatch(version):
+        version = ""
     prev_run_id = item.get("prev_run_id")
     prev_run_id = as_int(prev_run_id) if prev_run_id is not None else None
     if prev_run_id is not None and prev_run_id <= 0:
@@ -420,39 +421,107 @@ def verify(apk, number):
     return package[1]
 
 
-def stage_latest(run, latest_apk_dest):
-    """Fetch newest signed APK from live artifact (or existing Pages copy after retention expiry)."""
-    info = None
+def verify_and_hash(apk, number, expected_sha256=""):
+    version = verify(apk, number)
+    sha256 = digest(apk)
+    if expected_sha256 and sha256 != expected_sha256:
+        raise ValueError("APK sha256 does not match recorded history")
+    return {
+        "version": version,
+        "sha256": sha256,
+        "size_bytes": Path(apk).stat().st_size,
+        "description": "",
+    }
+
+
+def copy_into_site(src, dest):
+    """Move an already-verified APK from temp space into site/ atomically."""
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp_dest = dest.with_name(dest.name + ".copying")
+    try:
+        shutil.copyfile(src, tmp_dest)
+        os.replace(tmp_dest, dest)
+    finally:
+        if tmp_dest.exists():
+            tmp_dest.unlink()
+
+
+def stage_latest(run, tmp_root, cached):
+    """Fetch & verify the latest APK into tmp_root (outside site/). Never touches site/ here."""
+    number = int(run["run_number"])
+    tmp_apk = Path(tmp_root) / "latest-kimipocket.apk"
     artifact = find_live_artifact(run)
     if artifact is not None:
-        info = extract_artifact(run, artifact, latest_apk_dest)
-    else:
-        # Regular website updates must keep the download after Actions retention expires.
-        curl_download(f"{PAGES_BASE_URL}/kimipocket.apk", latest_apk_dest)
-    version = verify(latest_apk_dest, int(run["run_number"]))
-    return version, digest(latest_apk_dest), latest_apk_dest.stat().st_size, info
+        info = extract_artifact(run, artifact, tmp_apk)
+        meta = verify_and_hash(tmp_apk, number)
+        if info is not None and "description" in info:
+            meta["description"] = clean_text(info.get("description"), DESCRIPTION_MAX_CHARS)
+        elif cached is not None and cached.get("sha256") == meta["sha256"]:
+            meta["description"] = cached["description"]
+        return meta, tmp_apk
+    # Actions artifact retention expired: fall back to the APK currently hosted on Pages.
+    # verify() checks signer cert and exact +ci.<run_number> version so only this build matches.
+    curl_download(f"{PAGES_BASE_URL}/kimipocket.apk", tmp_apk)
+    meta = verify_and_hash(tmp_apk, number)
+    if cached is not None and cached.get("sha256") == meta["sha256"]:
+        meta["description"] = cached["description"]
+    return meta, tmp_apk
 
 
-def stage_hosted_old(run, apk_dest, expected_sha256):
-    """Re-stage an older APK from Pages CDN first, falling back to its Actions artifact.
+def stage_hosted_old(run, tmp_root, cached):
+    """Verify an older build's APK into tmp_root, or fall back to cached metadata only.
 
-    Returns (version, sha256, size_bytes, build_info_or_None). build_info is None when the
-    APK came from Pages (caller keeps cached description in that case).
+    Returns (meta, tmp_apk_or_None). Real version/description are always read when a
+    verified source is reachable, independently of whether Pages will host the APK.
     """
-    apk_dest.parent.mkdir(parents=True, exist_ok=True)
-    if expected_sha256:
-        try:
-            curl_download(f"{PAGES_BASE_URL}/builds/{int(run['id'])}/kimipocket.apk", apk_dest)
-            version = verify(apk_dest, int(run["run_number"]))
-            if digest(apk_dest) != expected_sha256:
-                raise ValueError("Pages APK sha256 mismatch")
-            return version, expected_sha256, apk_dest.stat().st_size, None
-        except Exception as exc:
-            print(f"Re-staging CI #{run['run_number']} from Pages failed, trying artifact: {exc}")
+    number = int(run["run_number"])
+    cached = cached or {}
+    expected_sha = cached.get("sha256") or ""
+    expected_sha = expected_sha if is_sha256(expected_sha) else ""
+    cached_desc = clean_text(cached.get("description"), DESCRIPTION_MAX_CHARS)
+    cached_version = cached.get("version") or ""
+    if not VERSION_CI_RE.fullmatch(cached_version):
+        cached_version = ""
+
+    tmp_dir = Path(tmp_root) / f"build-{int(run['id'])}"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp_apk = tmp_dir / "kimipocket.apk"
+
+    # 1. Re-stage an APK verified in a previous deploy: it may have been hosted under
+    #    /ci/builds/<run_id>/ or (if it was the latest build then) at /ci/kimipocket.apk.
+    if expected_sha:
+        for url in (
+            f"{PAGES_BASE_URL}/builds/{int(run['id'])}/kimipocket.apk",
+            f"{PAGES_BASE_URL}/kimipocket.apk",
+        ):
+            try:
+                curl_download(url, tmp_apk)
+                meta = verify_and_hash(tmp_apk, number, expected_sha)
+                meta["description"] = cached_desc
+                return meta, tmp_apk
+            except Exception as exc:
+                print(f"Pages CDN copy not usable for CI #{number} ({url}): {exc}")
+
+    # 2. Live Actions artifact: always fetch when available so real version and
+    #    build-info.json description are read even if the APK won't be hosted on Pages.
     artifact = find_live_artifact(run)
-    if artifact is None:
-        raise FileNotFoundError(f"No live artifact or cached Pages APK for run {run['id']}")
-    return fetch_artifact_meta(run, artifact, apk_dest)
+    if artifact is not None:
+        info = extract_artifact(run, artifact, tmp_apk)
+        meta = verify_and_hash(tmp_apk, number)
+        if info is not None and "description" in info:
+            meta["description"] = clean_text(info.get("description"), DESCRIPTION_MAX_CHARS)
+        else:
+            meta["description"] = cached_desc if (not expected_sha or expected_sha == meta["sha256"]) else ""
+        return meta, tmp_apk
+
+    # 3. Neither Pages copy nor live artifact retrievable: keep known metadata only.
+    return {
+        "version": cached_version,
+        "sha256": expected_sha,
+        "size_bytes": max(0, as_int(cached.get("size_bytes"))),
+        "description": cached_desc,
+    }, None
 
 
 def select_runs():
@@ -472,107 +541,104 @@ def select_runs():
     return ordered[:MAX_HISTORY]
 
 
+def entry_from_meta(run, meta, apk_hosted):
+    return {
+        "run_id": int(run["id"]),
+        "run_number": int(run["run_number"]),
+        "run_attempt": int(run["run_attempt"]),
+        "sha": run["head_sha"],
+        "version": meta.get("version") or "",
+        "created_at": clean_text(run.get("created_at"), 40),
+        "description": clean_text(meta.get("description"), DESCRIPTION_MAX_CHARS),
+        "size_bytes": max(0, as_int(meta.get("size_bytes"))),
+        "sha256": meta.get("sha256") if is_sha256(meta.get("sha256")) else "",
+        "apk_hosted": bool(apk_hosted),
+        "_changes": None,
+        "_prev_run": None,
+    }
+
+
 def build_entries(selected, cache):
-    """Assemble per-build metadata and place hosted APKs into SITE."""
-    entries = []
-    # First pass: resolve version/description/hash metadata & APK placement.
+    """Assemble per-build metadata and stage verified APKs into SITE."""
+    triples = []
     for idx, run in enumerate(selected):
-        run_id, number, attempt = int(run["id"]), int(run["run_number"]), int(run["run_attempt"])
-        cached = cache.get((run_id, attempt))
         prev_run = selected[idx + 1] if idx + 1 < len(selected) else None
+        cached = cache.get((int(run["id"]), int(run["run_attempt"])))
+        triples.append((run, prev_run, cached))
 
-        if idx == 0:
-            # Newest build always lands at site/ci/kimipocket.apk to keep the canonical URL stable.
-            version, sha256, size, info = stage_latest(run, SITE / "kimipocket.apk")
-            desc = clean_text((info or {}).get("description"), DESCRIPTION_MAX_CHARS)
-            if not desc and cached is not None and info is None:
-                desc = cached["description"]
-            apk_hosted = True
-        else:
-            info = None
-            desc = cached["description"] if cached is not None else ""
-            version = cached["version"] if cached is not None else ""
-            sha256 = cached["sha256"] if cached is not None else ""
-            size = cached["size_bytes"] if cached is not None else 0
+    entries = []
+    hosted_count = 0
+    hosted_bytes = 0
 
-            # Decide later if this APK fits the hosting budget; store placeholder and fill after budget pass.
-            apk_hosted = False
+    # Stage all APK bytes in a temp directory outside site/ and only copy verified files
+    # into site/ when they pass verification and fit the hosting budget.
+    with tempfile.TemporaryDirectory(prefix="kimipocket-ci-stage-") as tmp_root:
+        run0, _, cached0 = triples[0]
+        meta0, tmp0 = stage_latest(run0, tmp_root, cached0)
+        copy_into_site(tmp0, SITE / "kimipocket.apk")
+        entries.append(entry_from_meta(run0, meta0, True))
+        hosted_count = 1
+        hosted_bytes = meta0["size_bytes"]
 
-        changes = None
-        if (cached is not None
-                and cached["prev_run_id"] == (int(prev_run["id"]) if prev_run else None)):
-            changes = {k: cached[k] for k in ("base_sha", "base_label", "total_commits", "merge_commits", "same_as_prev", "compare_error", "prs", "commits")}
-
-        entries.append({
-            "run_id": run_id,
-            "run_number": number,
-            "run_attempt": attempt,
-            "sha": run["head_sha"],
-            "version": version,
-            "created_at": clean_text(run.get("created_at"), 40),
-            "description": desc,
-            "size_bytes": size,
-            "sha256": sha256,
-            "apk_hosted": apk_hosted,
-            "_changes": changes,
-            "_prev_run": prev_run,
-            "_cached": cached,
-        })
-
-    # Fill version prefix for builds whose artifact/metadata isn't downloaded yet.
-    prefix = next((e["version"].split("+ci.")[0] for e in entries if e["version"] and "+ci." in e["version"]), "")
-
-    # Second pass: hosting budget (count + bytes) and APK downloads for non-latest builds.
-    hosted_count = sum(1 for e in entries if e["apk_hosted"])
-    hosted_bytes = sum(e["size_bytes"] for e in entries if e["apk_hosted"])
-    for idx, e in enumerate(entries):
-        if idx == 0:
-            continue
-        run = next(r for r in selected if int(r["id"]) == e["run_id"])
-        if hosted_count >= MAX_HOSTED_APKS:
-            e["apk_hosted"] = False
-        else:
-            apk_dest = SITE / "builds" / str(e["run_id"]) / "kimipocket.apk"
-            cached = e["_cached"]
+        for run, prev_run, cached in triples[1:]:
+            run_id = int(run["id"])
             try:
-                v, s256, sz, info = stage_hosted_old(run, apk_dest, cached["sha256"] if cached else "")
-                e["version"], e["sha256"], e["size_bytes"] = v, s256, sz
-                if info is not None:
-                    e["description"] = clean_text(info.get("description"), DESCRIPTION_MAX_CHARS)
-                if prefix == "" and "+ci." in v:
-                    prefix = v.split("+ci.")[0]
-                if hosted_bytes + sz > MAX_HOSTED_BYTES:
+                meta, tmp_apk = stage_hosted_old(run, tmp_root, cached)
+            except Exception as exc:
+                print(f"CI #{run['run_number']} APK staging/verification failed, keeping metadata only: {exc}")
+                cached_fb = cached or {}
+                cv = cached_fb.get("version") or ""
+                meta = {
+                    "version": cv if VERSION_CI_RE.fullmatch(cv) else "",
+                    "sha256": cached_fb.get("sha256") if is_sha256(cached_fb.get("sha256")) else "",
+                    "size_bytes": max(0, as_int(cached_fb.get("size_bytes"))),
+                    "description": clean_text(cached_fb.get("description"), DESCRIPTION_MAX_CHARS),
+                }
+                tmp_apk = None
+            apk_hosted = False
+            apk_dest = SITE / "builds" / str(run_id) / "kimipocket.apk"
+            if (tmp_apk is not None
+                    and hosted_count < MAX_HOSTED_APKS
+                    and hosted_bytes + meta["size_bytes"] <= MAX_HOSTED_BYTES):
+                try:
+                    copy_into_site(tmp_apk, apk_dest)
+                    apk_hosted = True
+                    hosted_count += 1
+                    hosted_bytes += meta["size_bytes"]
+                except Exception as exc:
+                    print(f"Copying CI #{run['run_number']} APK into site failed: {exc}")
                     apk_dest.unlink(missing_ok=True)
+                    apk_hosted = False
+            else:
+                # Never leave an unhosted or rejected APK inside site/ (the whole directory is uploaded).
+                apk_dest.unlink(missing_ok=True)
+                if apk_dest.parent != SITE:
                     try:
                         apk_dest.parent.rmdir()
                     except OSError:
                         pass
-                    e["apk_hosted"] = False
-                else:
-                    e["apk_hosted"] = True
-                    hosted_count += 1
-                    hosted_bytes += sz
-            except Exception as exc:
-                print(f"CI #{e['run_number']} APK not hosted ({exc}); listing metadata only")
-                e["apk_hosted"] = False
-        if not e["version"]:
-            e["version"] = f"{prefix}+ci.{e['run_number']}" if prefix else f"+ci.{e['run_number']}"
+            entries.append(entry_from_meta(run, meta, apk_hosted))
 
-    # Third pass: compute commit/PR ranges that were not cache hits.
-    for e in entries:
-        changes = e["_changes"] or compute_changes({"id": e["run_id"], "run_number": e["run_number"], "head_sha": e["sha"]}, e["_prev_run"])
+        for (run, prev_run, cached), e in zip(triples, entries):
+            e["_prev_run"] = prev_run
+
+    # Compute commit/PR ranges after temp APK files are released.
+    for e, (_, _, cached) in zip(entries, triples):
+        expected_prev_id = int(e["_prev_run"]["id"]) if e["_prev_run"] else None
+        if (cached is not None
+                and not cached["compare_error"]
+                and cached["prev_run_id"] == expected_prev_id):
+            changes = {k: cached[k] for k in (
+                "base_sha", "base_label", "total_commits", "merge_commits",
+                "same_as_prev", "compare_error", "prs", "commits",
+            )}
+        else:
+            changes = compute_changes({"id": e["run_id"], "run_number": e["run_number"], "head_sha": e["sha"]}, e["_prev_run"])
         e.update(changes)
-        e["prev_run_id"] = int(e["_prev_run"]["id"]) if e["_prev_run"] else None
-        for k in ("_changes", "_prev_run", "_cached"):
+        e["prev_run_id"] = expected_prev_id
+        for k in ("_changes", "_prev_run"):
             e.pop(k, None)
     return entries
-
-
-def fetch_artifact_meta(run, artifact, apk_dest):
-    apk_dest.parent.mkdir(parents=True, exist_ok=True)
-    info = extract_artifact(run, artifact, apk_dest)
-    version = verify(apk_dest, int(run["run_number"]))
-    return version, digest(apk_dest), apk_dest.stat().st_size, info
 
 
 # ---------------------------------------------------------------------------
@@ -606,6 +672,13 @@ def format_size(size_bytes):
     if not size_bytes or size_bytes <= 0:
         return ""
     return f"{size_bytes / 1048576:.1f} MiB"
+
+
+def display_version(entry):
+    v = entry.get("version") or ""
+    if VERSION_CI_RE.fullmatch(v):
+        return v
+    return f"CI #{int(entry['run_number'])}"
 
 
 def summary_topic(entry):
@@ -755,7 +828,7 @@ def render_build_html(entries):
     meta_text = f"Android 8.0+，arm64 架构" + (f"，{size_text}" if size_text else "")
     _, date_text = format_date(latest["created_at"])
     iso_attr = f' datetime="{esc(latest["created_at"])}"' if latest["created_at"] else ""
-    ver = esc(latest["version"])
+    ver = esc(display_version(latest))
 
     if latest["description"]:
         intro = (
@@ -798,7 +871,7 @@ def render_build_html(entries):
 
 
 def render_history_item(entry, is_first):
-    ver = esc(entry["version"])
+    ver = esc(display_version(entry))
     open_attr = " open" if is_first else ""
     badge = '<span class="release-badge">最新</span>' if is_first else ""
     _, date_text = format_date(entry["created_at"])
