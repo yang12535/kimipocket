@@ -28,7 +28,7 @@ HASH_B = "b" * 64
 class OfflineTestCase(unittest.TestCase):
     """Block network wrappers unless a test explicitly mocks them."""
 
-    BLOCKED = ("curl_download", "curl_text", "gh_json", "load_merged_pr_index")
+    BLOCKED = ("fetch_http_status", "curl_text", "curl_download", "gh_json", "load_merged_pr_index")
 
     def setUp(self):
         super().setUp()
@@ -589,7 +589,7 @@ class ComputeChangesTests(OfflineTestCase):
 
 
 class AtomicDownloadTests(OfflineTestCase):
-    BLOCKED = ("curl_text", "gh_json", "load_merged_pr_index")
+    BLOCKED = ("fetch_http_status", "curl_text", "gh_json", "load_merged_pr_index")
 
     def test_partial_download_does_not_clobber_existing_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -620,6 +620,107 @@ class AtomicDownloadTests(OfflineTestCase):
             st.curl_download("https://example.invalid/a.bin", dest)
             self.assertEqual(dest.read_bytes(), b"OK")
         self.assertEqual(seen[0][:2], ["curl", "-q"])
+
+
+class HistoryCacheTrustTests(OfflineTestCase):
+    def setUp(self):
+        super().setUp()
+        buf = contextlib.redirect_stdout(io.StringIO())
+        buf.__enter__()
+        self.addCleanup(buf.__exit__, None, None, None)
+
+    def test_404_is_trusted_empty_cache(self):
+        with mock.patch.object(st, "fetch_http_status", return_value=(404, None)):
+            cache, trusted = st.load_previous_cache()
+        self.assertTrue(trusted)
+        self.assertEqual(cache, {})
+
+    def test_503_retries_then_untrusted(self):
+        with mock.patch.object(st, "fetch_http_status", return_value=(503, None)) as m, \
+             mock.patch.object(st.time, "sleep"):
+            cache, trusted = st.load_previous_cache(retries=3)
+        self.assertFalse(trusted)
+        self.assertEqual(cache, {})
+        self.assertEqual(m.call_count, 3)
+
+    def test_200_malformed_json_untrusted_and_valid_200_trusted(self):
+        with mock.patch.object(st, "fetch_http_status", return_value=(200, "not json")), \
+             mock.patch.object(st.time, "sleep"):
+            _, trusted_bad = st.load_previous_cache(retries=2)
+        self.assertFalse(trusted_bad)
+
+        valid = json.dumps({"schema": 1, "builds": [make_entry()]})
+        with mock.patch.object(st, "fetch_http_status", return_value=(200, valid)):
+            cache, trusted_ok = st.load_previous_cache()
+        self.assertTrue(trusted_ok)
+        self.assertIn((1003, 1), cache)
+
+    def test_main_refuses_to_publish_when_cache_untrusted(self):
+        run = make_run(2005, 5, sha=SHA3)
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp) / "ci"
+            site.mkdir()
+            (site / "index.html").write_text("ORIGINAL TEMPLATE", encoding="utf-8")
+            with mock.patch.multiple(st, SITE=site, select_runs=mock.Mock(return_value=[run]),
+                                    load_previous_cache=mock.Mock(return_value=({}, False)),
+                                    build_entries=mock.Mock(side_effect=AssertionError("must not stage"))):
+                with self.assertRaises(RuntimeError):
+                    st.main()
+            self.assertEqual((site / "index.html").read_text(encoding="utf-8"), "ORIGINAL TEMPLATE")
+
+    def test_5_uncached_artifact_expired_recovers_from_pages_cdn_via_verify(self):
+        run5 = make_run(2005, 5, sha="5" * 40)
+        good_bytes = b"REAL-SIGNED-CI-5-APK"
+
+        urls = {
+            f"{st.PAGES_BASE_URL}/builds/2005/kimipocket.apk": good_bytes,
+        }
+
+        def fake_curl(url, dest, timeout=240):
+            if url not in urls:
+                raise subprocess.CalledProcessError(22, ["curl", url])
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            Path(dest).write_bytes(urls[url])
+
+        def fake_verify(apk, number):
+            if Path(apk).read_bytes() != good_bytes or number != 5:
+                raise ValueError("Unexpected APK signer or build number")
+            return "0.6.0+ci.5"
+
+        with mock.patch.multiple(
+            st, find_live_artifact=mock.Mock(return_value=None),  # GitHub artifact expired!
+            curl_download=mock.Mock(side_effect=fake_curl), verify=mock.Mock(side_effect=fake_verify),
+        ), contextlib.redirect_stdout(io.StringIO()):
+            with tempfile.TemporaryDirectory() as tmp:
+                meta, tmp_apk = st.stage_hosted_old(run5, tmp, cached={})
+        self.assertIsNotNone(tmp_apk)
+        self.assertEqual(meta["version"], "0.6.0+ci.5")
+        self.assertEqual(meta["sha256"], hashlib.sha256(good_bytes).hexdigest())
+
+    def test_5_fake_apk_on_pages_cdn_rejected_without_expected_sha(self):
+        run5 = make_run(2005, 5, sha="5" * 40)
+        urls = {f"{st.PAGES_BASE_URL}/builds/2005/kimipocket.apk": b"FORGED-APK"}
+
+        def fake_curl(url, dest, timeout=240):
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            Path(dest).write_bytes(urls[url])
+
+        def fake_verify(apk, number):
+            raise ValueError("Unexpected APK signer")
+
+        def fake_extract(run, artifact, apk):
+            Path(apk).write_bytes(b"ALSO-FORGED-ARTIFACT")
+            return None
+
+        with mock.patch.multiple(
+            st, find_live_artifact=mock.Mock(return_value={"id": 77}),
+            extract_artifact=mock.Mock(side_effect=fake_extract),
+            curl_download=mock.Mock(side_effect=fake_curl), verify=mock.Mock(side_effect=fake_verify),
+        ):
+            # Both Pages candidates fail verify(); live artifact also fails verify() -> raises ValueError
+            with tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(ValueError):
+                    st.stage_hosted_old(run5, tmp, cached={})
 
 
 if __name__ == "__main__":

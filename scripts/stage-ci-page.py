@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 import zipfile
 
@@ -129,7 +130,7 @@ def curl_download(url, dest, timeout=240):
 
 def curl_text(url, max_bytes=12 * 1024 * 1024):
     proc = subprocess.run(
-        ["curl", "-fsSL", "--connect-timeout", "10", "--max-time", "20", url],
+        ["curl", "-q", "-fsSL", "--connect-timeout", "10", "--max-time", "20", url],
         check=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -140,21 +141,64 @@ def curl_text(url, max_bytes=12 * 1024 * 1024):
     return data.decode("utf-8")
 
 
-def load_previous_cache():
-    """Read our own previously deployed history.json; validate every field defensively."""
-    try:
-        raw = json.loads(curl_text(f"{PAGES_BASE_URL}/history.json"))
-    except Exception as exc:
-        print(f"Previous history cache unavailable ({exc}); rebuilding from artifacts/API")
-        return {}
-    cache = {}
-    if not isinstance(raw, dict) or raw.get("schema") != 1 or not isinstance(raw.get("builds"), list):
-        return cache
-    for item in raw["builds"][:MAX_HISTORY * 2]:
-        clean = sanitize_cached_entry(item)
-        if clean is not None:
-            cache[(clean["run_id"], clean["run_attempt"])] = clean
-    return cache
+def fetch_http_status(url, timeout=25):
+    """Fetch URL to a temp file; return (http_status_int, body_text_or_None). Never raises for HTTP errors."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out_file = Path(tmp) / "body"
+        proc = subprocess.run(
+            ["curl", "-q", "-sSL", "--connect-timeout", "10", "--max-time", str(timeout), "-o", str(out_file), "-w", "%{http_code}", url],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        code_str = proc.stdout.decode("ascii", errors="replace").strip()
+        code = int(code_str) if code_str.isdigit() else 0
+        if proc.returncode != 0:
+            return (code or 0, None)
+        if code == 200:
+            data = out_file.read_bytes() if out_file.exists() else b""
+            if len(data) > 12 * 1024 * 1024:
+                return (200, None)
+            return (200, data.decode("utf-8", errors="strict"))
+        return (code, None)
+
+
+def load_previous_cache(retries=3):
+    """Read our own previously deployed history.json; validate every field defensively.
+
+    Returns (cache, trusted). HTTP 404 means a genuine first deploy (trusted empty cache).
+    Network errors / 5xx / malformed JSON return trusted=False so main() refuses to
+    overwrite the live Pages site with a potentially incomplete history.
+    """
+    url = f"{PAGES_BASE_URL}/history.json"
+    last_reason = "unknown"
+    for attempt in range(max(1, retries)):
+        try:
+            code, text = fetch_http_status(url)
+        except Exception as exc:
+            code, text, last_reason = 0, None, str(exc)
+        if code == 404:
+            print("No previous history.json on Pages (HTTP 404); starting fresh history cache")
+            return {}, True
+        if code == 200 and text is not None:
+            try:
+                raw = json.loads(text)
+                if not isinstance(raw, dict) or raw.get("schema") != 1 or not isinstance(raw.get("builds"), list):
+                    raise ValueError("unexpected history.json schema")
+                cache = {}
+                for item in raw["builds"][:MAX_HISTORY * 2]:
+                    clean = sanitize_cached_entry(item)
+                    if clean is not None:
+                        cache[(clean["run_id"], clean["run_attempt"])] = clean
+                return cache, True
+            except Exception as exc:
+                last_reason = f"invalid JSON: {exc}"
+        else:
+            last_reason = f"HTTP {code}"
+        if attempt + 1 < max(1, retries):
+            time.sleep(3)
+    print(f"Previous history.json unavailable ({last_reason}) after {max(1, retries)} attempts")
+    return {}, False
 
 
 def sanitize_cached_entry(item):
@@ -488,20 +532,20 @@ def stage_hosted_old(run, tmp_root, cached):
     tmp_dir.mkdir(parents=True, exist_ok=True)
     tmp_apk = tmp_dir / "kimipocket.apk"
 
-    # 1. Re-stage an APK verified in a previous deploy: it may have been hosted under
-    #    /ci/builds/<run_id>/ or (if it was the latest build then) at /ci/kimipocket.apk.
-    if expected_sha:
-        for url in (
-            f"{PAGES_BASE_URL}/builds/{int(run['id'])}/kimipocket.apk",
-            f"{PAGES_BASE_URL}/kimipocket.apk",
-        ):
-            try:
-                curl_download(url, tmp_apk)
-                meta = verify_and_hash(tmp_apk, number, expected_sha)
-                meta["description"] = cached_desc
-                return meta, tmp_apk
-            except Exception as exc:
-                print(f"Pages CDN copy not usable for CI #{number} ({url}): {exc}")
+    # 1. Re-stage from Pages CDN even without cached sha256: verify() checks signer cert,
+    #    package id and exact +ci.<run_number> versionName, which only our signed build can satisfy.
+    #    Candidates cover both /ci/builds/<run_id>/ and (if it was latest) /ci/kimipocket.apk.
+    for url in (
+        f"{PAGES_BASE_URL}/builds/{int(run['id'])}/kimipocket.apk",
+        f"{PAGES_BASE_URL}/kimipocket.apk",
+    ):
+        try:
+            curl_download(url, tmp_apk)
+            meta = verify_and_hash(tmp_apk, number, expected_sha)
+            meta["description"] = cached_desc
+            return meta, tmp_apk
+        except Exception as exc:
+            print(f"Pages CDN copy not usable for CI #{number} ({url}): {exc}")
 
     # 2. Live Actions artifact: always fetch when available so real version and
     #    build-info.json description are read even if the APK won't be hosted on Pages.
@@ -999,7 +1043,11 @@ def main():
         render([])
         write_history_json([])
         return
-    cache = load_previous_cache()
+    cache, cache_trusted = load_previous_cache()
+    if not cache_trusted:
+        # Refuse to publish a replacement site without knowing prior history: overwriting Pages
+        # could permanently delete historical APKs whose Actions artifacts have expired.
+        raise RuntimeError("Previous Pages history.json could not be verified; aborting deploy to protect hosted history")
     entries = build_entries(selected, cache)
     render(entries)
     write_history_json(entries)
