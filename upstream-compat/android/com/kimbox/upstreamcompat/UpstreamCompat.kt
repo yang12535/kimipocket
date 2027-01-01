@@ -53,6 +53,7 @@ object UpstreamCompat {
     @JvmStatic
     fun onPageFinished(webView: WebView, url: String?) {
         KeyboardSwipeCompat.onPageFinished(webView, url)
+        DraftSlashCompat.onPageFinished(webView, url)
         DesktopSettingsCompat.onPageFinished(webView, url)
     }
 

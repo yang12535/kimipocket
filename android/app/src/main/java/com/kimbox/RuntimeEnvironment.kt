@@ -38,7 +38,10 @@ object RuntimeEnvironment {
         env["PREFIX"] = prefix.path
         env["KIMBOX_OTG_DIR"] = OtgController.directory(ctx).path
         env["HOME"] = home(ctx).path
-        env["PATH"] = "${prefix.path}/bin:/system/bin:/system/xbin"
+        val cli = File(prefix, "libexec/kimbox-cli")
+        val launcher = if (File(cli, "kimi").canExecute() && File(prefix, "libexec/kimbox-marketplace.mjs").isFile)
+            "${cli.path}:" else ""
+        env["PATH"] = "$launcher${prefix.path}/bin:/system/bin:/system/xbin"
         env["LD_LIBRARY_PATH"] = "${prefix.path}/lib"
         // termux-exec：与引擎相同，保证 shebang / 子进程能正常加载
         env["LD_PRELOAD"] = "${prefix.path}/lib/libtermux-exec.so"

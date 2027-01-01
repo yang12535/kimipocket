@@ -135,16 +135,13 @@ internal class MemoryConsolidationController(
         checkActive()
         var organizerId = batch.organizerSessionId
         if (organizerId == null) {
-            val config = JSONObject().put("permission_mode", "auto")
-            MemoryConsolidationSettings.model(appContext).takeIf { it.isNotBlank() }?.let { config.put("model", it) }
-            MemoryConsolidationSettings.thinking(appContext).takeIf { it.isNotBlank() }?.let { config.put("thinking", it) }
             val created = api.request("/api/v1/sessions", JSONObject()
                 .put("workspace_id", workspaceId)
                 .put("title", "记忆整理 ${batch.id.takeLast(8)}")
                 .put("metadata", JSONObject()
                     .put("kimbox_role", MemoryConsolidationState.ORGANIZER_ROLE)
                     .put(MemoryConsolidationState.BATCH_ID_KEY, batch.id))
-                .put("agent_config", config))
+                .put("agent_config", organizerConfig(appContext)))
             organizerId = created.optString("id")
             if (!CompletionTracker.validSessionId(organizerId) ||
                 created.optString("cwd").trimEnd('/') != memoryRoot.canonicalPath.trimEnd('/')
@@ -219,6 +216,18 @@ internal class MemoryConsolidationController(
     companion object {
         private const val TAG = "kimbox"
         private val RUN_LOCK = Any()
+
+        internal fun organizerConfig(context: Context): JSONObject {
+            val config = JSONObject().put("permission_mode", "auto")
+            // KCC 在默认模型尚未解析时会拒绝单独传入的 thinking（40113）。
+            val model = MemoryConsolidationSettings.model(context)
+            if (model.isNotBlank()) {
+                config.put("model", model)
+                val thinking = MemoryConsolidationSettings.thinking(context)
+                if (thinking.isNotBlank()) config.put("thinking", thinking)
+            }
+            return config
+        }
 
         private fun sessionsRoot(context: Context): File =
             File(context.filesDir, "home/.kimi-code/sessions")

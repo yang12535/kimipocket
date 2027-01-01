@@ -173,6 +173,8 @@ class SettingsHierarchyIssue36Test {
             assertTrue(labels.any { "当前状态：已关闭" in it })
             assertTrue(labels.any { "稳定事实合并进 ~/memory/MEMORY.md" in it })
             assertTrue(labels.any { "曾整理但更新" in it })
+            assertTrue(labels.any { "memory-recall" in it })
+            assertTrue(labels.any { "5 个不同会话" in it })
             assertTrue(labels.any { "不是安全沙箱" in it })
             assertFalse(MemoryConsolidationSettings.isEnabled(activity))
             assertEquals("", MemoryConsolidationSettings.model(activity))

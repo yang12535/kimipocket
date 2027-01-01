@@ -26,7 +26,8 @@ EXPECTED_REMOVED_TESTS = {
     'remove_problem_2_local_fake_only': 10,
     'remove_problem_2_entirely': 17,
     'remove_problem_5_only': 89,
-    'remove_all_5_steps': 111,
+    'remove_draft_slash_menu': 1,
+    'remove_all_5_steps': 112,
 }
 
 
@@ -45,7 +46,9 @@ def forbidden_tokens_for(profile):
     elif profile == 'remove_problem_3_only':
         common = p3
     elif profile in ('remove_problem_1_then_3', 'remove_problem_3_then_1'):
-        common = p1 + p3 + ['UpstreamCompat.onPageFinished']
+        common = p1 + p3  # The draft slash menu still uses the shared onPageFinished hooks.
+    elif profile == 'remove_draft_slash_menu':
+        common = ['DraftSlashCompat', 'draft-slash-menu-guard.js']
     elif profile == 'remove_problem_2_local_fake_only':
         common = ['onVisitedHistoryChanged', 'doUpdateVisitedHistory']
     elif profile == 'remove_problem_2_entirely':
@@ -132,6 +135,7 @@ def check_present(m, root):
 
     uc_tests = uc_dir / 'tests' / 'com' / 'kimbox'
     robocov = {
+        'DraftSlashCompatTest.kt': 'remove_draft_slash_menu',
         'WorkspaceTrustIssue36Test.kt': 'remove_problem_5_only',
         'WorkspaceTrustSettingsIssue36Test.kt': 'remove_problem_5_only',
         'OfflineRevocationNativeIssue36Test.kt': 'remove_problem_5_only',
@@ -276,11 +280,20 @@ def check_removed(m, root, name):
             for tok in COMMON_NATIVE_TOKENS if name == 'remove_all_5_steps' else []:
                 if tok in txt:
                     errors.append(f'unexpected {tok!r} in {rel}')
-    if name == 'remove_problem_5_only' and (root / fac_rel).is_file():
+    if name in ('remove_problem_1_then_3', 'remove_problem_3_then_1'):
+        for hook in m['nativeHooks']:
+            if 'UpstreamCompat.onPageFinished' in hook['anchor']:
+                text = (root / hook['file']).read_text(encoding='utf-8')
+                if 'UpstreamCompat.onPageFinished' not in text:
+                    errors.append(f"missing shared page hook in {hook['file']}")
+        if 'DraftSlashCompat.onPageFinished' not in (root / fac_rel).read_text(encoding='utf-8'):
+            errors.append('missing draft slash menu hook in UpstreamCompat.kt')
+    if name in ('remove_problem_5_only', 'remove_draft_slash_menu', 'remove_problem_1_then_3',
+                'remove_problem_3_then_1') and (root / fac_rel).is_file():
         ftxt = (root / fac_rel).read_text(encoding='utf-8')
         for tok in tokens:
             if tok in ftxt:
-                errors.append(f'forbidden p5 token {tok!r} still in UpstreamCompat.kt')
+                errors.append(f'forbidden token {tok!r} still in UpstreamCompat.kt')
 
     # Verify exact post-state of every manifest operation on disk.
     for i, op in enumerate(m['removalProfiles'][name]):

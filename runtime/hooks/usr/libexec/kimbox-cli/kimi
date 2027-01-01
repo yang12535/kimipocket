@@ -1,0 +1,8 @@
+#!/system/bin/sh
+# 只对内置的 Node 入口注入，终端里其他命令及用户自行更换的 kimi 保持原样。
+entry="$PREFIX/bin/kimi"
+hook="$PREFIX/libexec/kimbox-marketplace.mjs"
+if [ -f "$hook" ] && [ "$entry" -ef "$PREFIX/lib/node_modules/@moonshot-ai/kimi-code/dist/main.mjs" ]; then
+    exec "$PREFIX/bin/node" --import "$hook" "$entry" "$@"
+fi
+exec "$entry" "$@"

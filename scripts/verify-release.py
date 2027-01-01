@@ -37,7 +37,10 @@ def sha256_file(path: Path) -> str:
 def parse_gradle_versions(text: str):
     vc = VERSION_CODE_RE.findall(text)
     vn = VERSION_NAME_RE.findall(text)
-    if len(vc) != 1 or len(vn) != 1:
+    # 手动 CI 只给源码版本追加构建号。仅识别这一种后缀，其他重复赋值仍报错。
+    if vn[1:] == ['${versionName}+ci.$buildNumber'] and 'providers.gradleProperty("kimipocketCiBuild")' in text:
+        vn = vn[:1]
+    if len(vc) != 1 or len(vn) != 1 or "$" in vn[0]:
         raise ValueError(f"expected exactly one versionCode/versionName, got {vc} / {vn}")
     return int(vc[0]), vn[0]
 

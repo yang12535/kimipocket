@@ -10,7 +10,6 @@ import org.json.JSONObject
 
 class RemoteControlSheet(private val activity: Activity, private val palette: () -> Ui.Palette) {
     private var busy = false
-    private var selfDeviceId = ""
 
     fun show() {
         val port = KimiState.port
@@ -104,13 +103,17 @@ class RemoteControlSheet(private val activity: Activity, private val palette: ()
 
                     // 其他设备：在线优先，离线置灰；同名设备补 ID 尾号区分
                     val selfId = status.optString("device_id")
-                    selfDeviceId = selfId
+                    var self: JSONObject? = null
                     val others = mutableListOf<JSONObject>()
                     if (devices != null) for (i in 0 until devices.length()) {
                         val d = devices.optJSONObject(i) ?: continue
                         val id = d.optString("device_id")
-                        if (id.isBlank() || id == selfId) continue
-                        others += d
+                        if (id.isBlank()) continue
+                        if (id == selfId) self = d else others += d
+                    }
+                    // 重开面板时可补偿首次注册尚未同步的设备。改名前后台任务会重新核对设备列表。
+                    if (enabled && stateKey == "on" && RemoteDeviceNamer.isDefaultAlias(self?.optString("alias"))) {
+                        RemoteDeviceNamer.launchInBackground(activity, port)
                     }
                     others.sortBy { if (it.optString("status") == "online") 0 else 1 }
                     val nameCount = others.groupingBy { it.optString("alias").ifBlank { "Kimi 设备" } }.eachCount()
@@ -167,7 +170,10 @@ class RemoteControlSheet(private val activity: Activity, private val palette: ()
         toast(if (enabled) "正在连接远程控制…" else "正在关闭远程控制…")
         Thread {
             val result = try {
-                EngineApi(activity.applicationContext, port).request("/api/v1/remote-control", JSONObject().put("enabled", enabled))
+                val status = EngineApi(activity.applicationContext, port).request("/api/v1/remote-control", JSONObject().put("enabled", enabled))
+                if (enabled && status.optBoolean("enabled") && status.optString("state") == "on") {
+                    RemoteDeviceNamer.launchInBackground(activity.applicationContext, port)
+                }
                 null
             } catch (e: Exception) { e.message ?: "操作失败" }
             activity.runOnUiThread {
@@ -186,8 +192,6 @@ class RemoteControlSheet(private val activity: Activity, private val palette: ()
         val intent = if (android.os.Build.VERSION.SDK_INT < 28) Intent(Intent.ACTION_VIEW, Uri.parse(url))
             else Intent(activity, RemoteControlActivity::class.java).putExtra("url", url)
                 .putExtra("dark", palette().dark)
-                .putExtra("rename_device_id", selfDeviceId)
-                .putExtra("device_alias", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim())
         try { activity.startActivity(intent) } catch (_: android.content.ActivityNotFoundException) { toast("没有可用的浏览器") }
     }
 

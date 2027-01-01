@@ -184,17 +184,18 @@ function validateTempParent(envName, defaultSubdir) {
   return fs.mkdtempSync(path.join(dir, 'run-'));
 }
 
-async function startIsolatedServer() {
+async function startIsolatedServer({ prefix = 'KEYBOARD', subdir = 'keyboard', ports = [34841, 34842, 34843, 0] } = {}) {
   const realKimiBin = resolveExecutable(KIMI_BIN);
-  const port = await pickPort([34841, 34842, 34843, 0]);
+  const port = await pickPort(ports);
   const origin = `http://127.0.0.1:${port}`;
-  const tmpRoot = validateTempParent('KEYBOARD_VERIFY_DIR', 'kimipocket-keyboard-verify');
+  const tmpRoot = validateTempParent(`${prefix}_VERIFY_DIR`, `kimipocket-${subdir}-verify`);
   const homeDir = path.join(tmpRoot, 'home');
   fs.mkdirSync(homeDir, { recursive: true });
   const { cmd, args } = kimiCommand(realKimiBin, ['server', '--port', String(port)]);
   const child = spawn(cmd, args, {
     cwd: homeDir,
-    env: Object.assign({}, process.env, {
+    env: {
+      PATH: process.env.PATH,
       HOME: homeDir,
       KIMI_CODE_HOME: path.join(homeDir, '.kimi-code'),
       XDG_CONFIG_HOME: path.join(homeDir, '.config'),
@@ -204,7 +205,7 @@ async function startIsolatedServer() {
       KIMI_CODE_MODEL_CATALOG_REFRESH_INTERVAL_MS: '0',
       NO_COLOR: '1',
       CI: '1',
-    }),
+    },
     detached: true,
     stdio: ['ignore', 'ignore', 'ignore'],
   });
@@ -395,7 +396,9 @@ async function main() {
   return 2;
 }
 
-main().then((code) => { process.exitCode = code; }).catch((err) => {
+module.exports = { startIsolatedServer, stopIsolatedServer };
+
+if (require.main === module) main().then((code) => { process.exitCode = code; }).catch((err) => {
   console.error(err && err.stack ? err.stack : err);
   process.exitCode = 1;
 });
