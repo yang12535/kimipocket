@@ -3,6 +3,12 @@ run-name: "CI #${{ github.run_number }} · ${{ github.ref_name }}"
 
 on:
   workflow_dispatch:
+    inputs:
+      description:
+        description: "本次 CI 构建说明（选填；填写后官网直接展示该说明，PR/commit 原文折叠）"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -151,6 +157,34 @@ jobs:
             sha256sum "kimipocket-$VERSION.apk" > SHA256SUMS
           )
           echo "签名包 $VERSION · 提交 $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write build metadata
+        env:
+          BUILD_DESCRIPTION: ${{ inputs.description }}
+          BUILD_VERSION: ${{ needs.unit-and-hooks.outputs.version }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          desc = os.environ.get("BUILD_DESCRIPTION", "").replace("\r\n", "\n").replace("\r", "\n")
+          desc = "".join(ch for ch in desc if ch in ("\n", "\t") or (ord(ch) >= 32 and not (0x7F <= ord(ch) <= 0x9F))).strip()[:2000]
+          info = {
+              "schema": 1,
+              "version": os.environ["BUILD_VERSION"],
+              "run_id": int(os.environ["RUN_ID"]),
+              "run_number": int(os.environ["RUN_NUMBER"]),
+              "run_attempt": int(os.environ["RUN_ATTEMPT"]),
+              "sha": os.environ["HEAD_SHA"],
+              "description": desc,
+          }
+          out = Path(os.environ["RUNNER_TEMP"]) / "kimipocket-dev" / "build-info.json"
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
 
       - name: Upload signed development APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
