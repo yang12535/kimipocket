@@ -11,17 +11,18 @@ import java.net.URL
 class EngineApi(private val context: Context, val port: Int) {
     fun token(): String = File(context.filesDir, "home/.kimi-code/server.token").readText().trim()
 
-    fun request(path: String, body: JSONObject? = null): JSONObject {
+    fun request(path: String, body: JSONObject? = null, method: String? = null): JSONObject {
         check(KimiState.running && KimiState.port == port) { "引擎未就绪，请稍后重试" }
         require(path.startsWith("/api/v1/"))
+        require(method == null || method in setOf("GET", "POST", "PUT"))
         val connection = URL("http://127.0.0.1:$port$path").openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 3000
             connection.readTimeout = 20000
+            connection.requestMethod = method ?: if (body == null) "GET" else "POST"
             connection.setRequestProperty("Authorization", "Bearer ${token()}")
             if (body != null) {
-                connection.requestMethod = "POST"
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }

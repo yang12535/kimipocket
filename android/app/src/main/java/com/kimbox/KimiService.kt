@@ -32,6 +32,7 @@ class KimiService : Service() {
         // 设置页手动恢复/撤销默认工作区信任（不重启引擎，复用当前进程 token）
         const val ACTION_TRUST_WORKSPACE = "com.kimbox.action.TRUST_WORKSPACE"
         const val ACTION_UNTRUST_WORKSPACE = "com.kimbox.action.UNTRUST_WORKSPACE"
+        const val ACTION_MEMORY_SETTINGS_CHANGED = "com.kimbox.action.MEMORY_SETTINGS_CHANGED"
         // true 表示 UI 已同步落盘的 pending-only 撤销 worker；缺省/false 表示外部服务请求的全新 fresh 撤销
         const val EXTRA_PENDING_ONLY_REVOKE = "com.kimbox.extra.PENDING_ONLY_REVOKE"
         private const val REQ_RESTART = 1
@@ -61,6 +62,7 @@ class KimiService : Service() {
     /** 日志泵线程：进程退出后需 join 确保所有输出落盘再做自愈判定 */
     private var logPumpThread: Thread? = null
     private var completionMonitor: TaskCompletionMonitor? = null
+    private var memoryConsolidation: MemoryConsolidationController? = null
     @Volatile private var stopped = false
     @Volatile private var engineThreadRunning = false
     @Volatile private var restartRequested = false
@@ -87,6 +89,7 @@ class KimiService : Service() {
         when (intent?.action) {
             ACTION_TRUST_WORKSPACE -> triggerDefaultWorkspaceTrust()
             ACTION_UNTRUST_WORKSPACE -> revokeDefaultWorkspaceTrust(intent?.getBooleanExtra(EXTRA_PENDING_ONLY_REVOKE, false) ?: false)
+            ACTION_MEMORY_SETTINGS_CHANGED -> memoryConsolidation?.onSettingsChanged()
         }
         if (!engineThreadRunning) {
             wakeController().beginStartupProtection()
@@ -198,6 +201,8 @@ class KimiService : Service() {
     override fun onDestroy() {
         completionMonitor?.close()
         completionMonitor = null
+        memoryConsolidation?.close()
+        memoryConsolidation = null
         stopped = true
         synchronized(wakeLockInitLock) {
             wakeLockController?.close()
@@ -353,6 +358,7 @@ class KimiService : Service() {
                 completionMonitor?.close()
                 completionMonitor = TaskCompletionMonitor(
                     applicationContext, port,
+                    shouldNotify = { id -> !MemoryConsolidationController.isOrganizerSession(applicationContext, id) },
                     onActiveMainTurnsChanged = { ids -> wakeController().onActiveTurnsChanged(ids) },
                     onWsConnectionChanged = { connected ->
                         if (connected) wakeController().onWsConnected() else wakeController().onWsDisconnected()
@@ -360,6 +366,11 @@ class KimiService : Service() {
                     onRestSnapshotApplied = { itemCount, totalCount ->
                         wakeController().onRestSnapshotApplied(itemCount, totalCount)
                     },
+                ).also { it.start() }
+                memoryConsolidation?.close()
+                memoryConsolidation = MemoryConsolidationController(
+                    applicationContext, port,
+                    isEngineAlive = { !stopped && process === p && p.isAlive && KimiState.running && KimiState.port == port },
                 ).also { it.start() }
             } else {
                 KimiState.lastError = "引擎未能正常就绪（无 server token）"
@@ -371,6 +382,8 @@ class KimiService : Service() {
             process = null
             completionMonitor?.close()
             completionMonitor = null
+            memoryConsolidation?.close()
+            memoryConsolidation = null
             wakeController().onEngineProcessGone()
             KimiState.url = null
             KimiState.port = null

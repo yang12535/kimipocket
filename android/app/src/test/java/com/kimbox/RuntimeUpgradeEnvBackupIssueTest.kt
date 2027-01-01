@@ -72,6 +72,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
             ".kimi-code/AGENTS.md",
             ".kimi-code/skills/kimipocket-update/SKILL.md",
             ".kimi-code/skills/memory-init/SKILL.md",
+            ".kimi-code/skills/memory-organizer/SKILL.md",
             ".kimi-code/work-env.sh",
         )
         val bos = ByteArrayOutputStream()
@@ -283,7 +284,8 @@ class RuntimeUpgradeEnvBackupIssueTest {
         RuntimeInstaller.ensureAgentsMd(ctx)
         assertEquals(String(newAgents), File(seedDir, "AGENTS.md").readText())
         assertArrayEquals(newWorkEnv, File(seedDir, "work-env.sh").readBytes())
-        assertEquals("10\n", File(seedDir, ".seed_version").readText())
+        assertTrue(File(seedDir, "skills/memory-organizer/SKILL.md").isFile)
+        assertEquals("13\n", File(seedDir, ".seed_version").readText())
 
         // 用户改过 AGENTS.md 后，即使未来 SEED_VERSION 再变也不覆盖；删掉 work-env.sh 仍应补种
         File(seedDir, "AGENTS.md").writeText("用户自定义提示词，别覆盖我")
@@ -292,7 +294,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
         RuntimeInstaller.ensureAgentsMd(ctx)
         assertEquals("用户自定义提示词，别覆盖我", File(seedDir, "AGENTS.md").readText())
         assertArrayEquals(newWorkEnv, File(seedDir, "work-env.sh").readBytes())
-        assertEquals("10\n", File(seedDir, ".seed_version").readText())
+        assertEquals("13\n", File(seedDir, ".seed_version").readText())
     }
 
     @Test
@@ -313,7 +315,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
 
         assertEquals(File(current, guide).readText(), File(seedDir, guide).readText())
         assertEquals(custom, File(seedDir, "work-env.sh").readText())
-        assertEquals("10\n", File(seedDir, ".seed_version").readText())
+        assertEquals("13\n", File(seedDir, ".seed_version").readText())
     }
 
     @Test
@@ -337,7 +339,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
         val upgraded = File(seedDir, "AGENTS.md").readBytes()
         assertArrayEquals(File(repoStaging, ".kimi-code/AGENTS.md").readBytes(), upgraded)
         assertEquals("原厂新版已有完整 HOME 规则，不能再追加短块", 0, markerCount(upgraded))
-        assertEquals("官方 v8 AGENTS.md 哈希在 KNOWN_SEED_HASHES 中，必须自动升级为新种子", 10, File(seedDir, ".seed_version").readText().trim().toInt())
+        assertEquals("官方 v8 AGENTS.md 哈希在 KNOWN_SEED_HASHES 中，必须自动升级为新种子", 13, File(seedDir, ".seed_version").readText().trim().toInt())
         assertEquals("用户改过的 work-env.sh 绝不覆盖", customWorkEnv, File(seedDir, "work-env.sh").readText())
         assertTrue(File(seedDir, "work-env.sh.seedhash").isFile)
     }
@@ -379,7 +381,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
         assertArrayEquals("旧官方原文必须先追加保护，不能被种子覆盖", original, migrated.copyOfRange(0, original.size))
         assertEquals(1, markerCount(migrated))
         assertHomeRuleContent(migrated)
-        assertEquals("10\n", File(seedDir, ".seed_version").readText())
+        assertEquals("13\n", File(seedDir, ".seed_version").readText())
     }
 
     @Test
@@ -421,7 +423,7 @@ class RuntimeUpgradeEnvBackupIssueTest {
         ).readBytes()
         assertArrayEquals(factory, agents)
         assertEquals(0, markerCount(agents))
-        assertEquals("10\n", File(ctx.filesDir, "home/.kimi-code/.seed_version").readText())
+        assertEquals("13\n", File(ctx.filesDir, "home/.kimi-code/.seed_version").readText())
     }
 
     @Test

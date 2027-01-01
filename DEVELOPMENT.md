@@ -125,6 +125,16 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 - 引擎与终端的 `KIMBOX_OTG_DIR` 指向应用私有的 `files/otg`。每台已共享设备对应一个 `<vid>-<pid>-<随机值>.sock`，前两段是四位十六进制。连接 Unix 域流套接字后不发送请求，直接用 `recvmsg` 接收一个字节 `0x01` 和一个 `SOL_SOCKET/SCM_RIGHTS` 文件描述符。收到后即可关闭套接字，程序用完要释放接口并关闭描述符。多个连接得到同一已打开设备的副本，避免多个程序同时操作。
 - 端点校验对端 UID，无网络监听、WebView 接口或程序化授权命令。停止共享、拔出设备、主 Activity 销毁时关闭端点。已交出的描述符无法靠关闭监听来收回。设备授权不按会话隔离，不写入持久配置。无驱动或 Linux 环境预配。
 
+### 自动记忆整理（实验性）
+
+- 设置默认关闭，存于独立 SharedPreferences。引擎就绪后由 `KimiService` 启动 `MemoryConsolidationController`，退出时关闭。开启后的第一次本地扫描只建立现有 session ID 基线。
+- 计数只读 `files/home/.kimi-code/sessions/<workspace>/<session>/state.json`（兼容旧 `session-meta/state.json`），按 `updatedAt` 追踪每个会话版本，不做全量后台内容哈希；新空白会话等待 `lastPrompt` 后才入队。归档、子会话、带 `kimbox_role=memory_consolidation` 的整理会话排除。
+- 状态原子写入 `filesDir/memory-consolidation/state.json`，不能放 cache 或记忆库。窗口达到 5 个未整理版本就建立持久批次，一次只运行一个整理会话。批次固定来源 ID、版本和路径；整理期间源会话继续更新时，新版本另行排队，下一批提示词单列“整理过但后续又唤起更新的会话”。状态损坏时 fail-closed，不静默重置重放。
+- 只有执行整理才调用本机 API：幂等登记并信任 `files/home/memory` 工作区，`POST /sessions` 使用 `agent_config.permission_mode=auto` 和稳定 `kimbox_batch_id`，再用固定 `prompt_id` 走 `PUT /sessions/{id}/prompts/{prompt_id}`。崩溃恢复先按 local `state.json.custom` 认领已经创建的整理会话；无论原状态是否已绑定会话，都要复核记录仍存在且未归档，已有 `lastPrompt` 时恢复“已提交”状态，避免引擎进程内去重表丢失后重复执行；绑定记录缺失或归档时结束该批。metadata 本身不是幂等键。所有控制器实例用进程级共享锁串行整个扫描/网络/落盘回合，旧实例关闭后不得用整份旧快照覆盖新实例状态。
+- 创建或提交失败保留批次重试。只有整理 session 回到 idle 且带终态 outcome 才开放下一批；completed 且本批草稿已落盘才把批次版本标为已整理，缺草稿、failed/interrupted 将来源重新排队并延迟重试，不把失败当作永久跳过。整理中某来源版本变化时，skill 只跳过该来源并继续其余来源，新版本留给下一批。
+- 已入选来源在启动前被删除、变成符号链接或越出 sessions 根目录时跳过该批并释放后续窗口，绝不反复空转或改读其它会话补齐。
+- `memory-organizer` 是受种子升级保护的独立 skill。分批候选与来源写入 `agents/memory-organizer/drafts/`，稳定事实去重合并进 `MEMORY.md` 的独立自动区；写前重读并校验 SHA-256，冲突时保留草稿且不覆盖他人修改。不自动修改 `topics/`、不自动 commit。输入只允许本批 5 个带版本的 state/wire 路径。Auto 与 App 同 UID，提示词约束不等于安全沙箱。
+
 ## 安全
 
 - **引擎认证**：`kimi web` 只绑 `127.0.0.1`，并启用内置 bearer token 认证（首启自动生成 `~/.kimi-code/server.token`，0600）。App 读取 token 后经 URL fragment（`#token=...`）注入 WebView。fragment 不随 HTTP 请求发出，不进网络请求与服务端日志。App 在写入 `files/logs/kimi.log` 前会对已知 token 和启动 banner 做脱敏；原始凭据仍只保存在应用私有目录。分享诊断日志前仍应检查内容。

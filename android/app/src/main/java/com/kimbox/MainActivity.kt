@@ -787,6 +787,16 @@ class MainActivity : Activity() {
                     showWorkspaceTrustDialog()
                 }
             },
+            run {
+                val enabled = MemoryConsolidationSettings.isEnabled(this)
+                Ui.row(this, p, "▤", "记忆整理",
+                    if (enabled) "已开启 · 5 个未整理版本即触发" else "默认关闭 · 新会话与更新版本分批整理",
+                    inCard = true, trailing = null,
+                    trailingView = Ui.pill(this, p, if (enabled) "已开启" else "已关闭",
+                        if (enabled) p.ok else p.sub, showDot = true)) {
+                    sheet.dismiss(); showMemoryConsolidationDialog()
+                }
+            },
             liveOtgRow(sheet) {
                 val status = when {
                     !otg.detectionEnabled -> "OTG 设备检测已关闭"
@@ -834,6 +844,56 @@ class MainActivity : Activity() {
             })
 
         showWithBack(sheet, "返回设置", ::showSettingsDialog)
+    }
+
+    private fun showMemoryConsolidationDialog() {
+        val p = palette
+        val enabled = MemoryConsolidationSettings.isEnabled(this)
+        val sheet = Ui.Sheet(this, p, "记忆整理", "实验性 · 本地 session 计数 · 默认关闭")
+        sheet.maxBodyHeight(0.76f)
+        sheet.add(Ui.switchRow(this, p, "自动整理会话",
+            "凑满 5 个未整理版本就创建 Auto 整理会话；旧会话后续更新会重新入队。",
+            enabled) { checked ->
+            if (MemoryConsolidationSettings.setEnabled(this, checked)) {
+                notifyMemorySettingsChanged()
+                Toast.makeText(this,
+                    if (checked) "已开启；首次只建立现有会话基线，不追溯旧会话" else "已关闭；不再启动新批次",
+                    Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "设置保存失败，请重试", Toast.LENGTH_LONG).show()
+            }
+        })
+
+        val (modelView, modelEdit) = Ui.field(this, p, "整理模型（可留空）",
+            MemoryConsolidationSettings.model(this), "留空沿用引擎默认；推荐 K3.2 Flash")
+        val (thinkingView, thinkingEdit) = Ui.field(this, p, "思考档位（可留空）",
+            MemoryConsolidationSettings.thinking(this), "留空沿用模型默认；推荐 high")
+        sheet.add(modelView, topMarginDp = 14)
+        sheet.add(thinkingView, topMarginDp = 10)
+        sheet.add(Ui.button(this, p, "保存模型设置", primary = false) {
+            if (MemoryConsolidationSettings.setModelConfig(
+                    this, modelEdit.text.toString(), thinkingEdit.text.toString())) {
+                notifyMemorySettingsChanged()
+                Toast.makeText(this, "已保存，下一批整理生效", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "模型设置保存失败", Toast.LENGTH_LONG).show()
+            }
+        }, topMarginDp = 10)
+
+        val status = MemoryConsolidationController.statusSummary(this)
+        sheet.add(Ui.footnote(this, p,
+            "$status\n\n分批证据写入草稿箱，稳定事实合并进 ~/memory/MEMORY.md；曾整理但更新的会话会在提示词中单列。" +
+                "整理会话使用 Auto 权限，模型留空时不会强行指定 high。" +
+                "入选会话正文会交给你选择的整理模型；Auto 与日常会话一样能访问应用内文件，不是安全沙箱。" +
+                "关闭开关只停止新扫描和新批次，已经开始的整理不会强制中断。"),
+            topMarginDp = 14)
+        showWithBack(sheet, "返回高级设置", ::showAdvancedSettingsDialog)
+    }
+
+    private fun notifyMemorySettingsChanged() {
+        if (KimiState.running || KimiState.engineThreadActive) {
+            startService(Intent(this, KimiService::class.java).setAction(KimiService.ACTION_MEMORY_SETTINGS_CHANGED))
+        }
     }
 
     private fun showWithBack(sheet: Ui.Sheet, label: String, back: () -> Unit) {
