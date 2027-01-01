@@ -4,48 +4,128 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
+  <meta name="description" content="口袋Kimi CI 开发版签名 APK 下载、手动触发构建与历史版本更新详情。">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#131418">
   <title>CI 开发版 · 口袋Kimi</title>
-  <link rel="icon" href="../assets/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
   <link rel="stylesheet" href="../styles.css">
-  <style>
-    main { width: min(680px, 90%); margin: clamp(52px, 10vh, 110px) auto; }
-    h1 { font-size: clamp(32px, 6vw, 48px); letter-spacing: -.03em; }
-    h2 { font-size: 1.25rem; margin-bottom: 6px; }
-    p, small { color: var(--muted); }
-    article { margin: 32px 0; padding: clamp(20px, 4vw, 32px); border: 1px solid var(--line);
-              border-radius: 18px; background: var(--surface); }
-    article .btn { margin: 22px 0 18px; }
-    .note { font-size: .9rem; margin-top: 14px; }
-    .branch { display: flex; align-items: center; gap: 8px; font: 600 14px var(--font-mono); color: var(--link); }
-    .branch svg { width: 18px; height: 18px; }
-    code { font-size: .82rem; }
-  </style>
+  <link rel="stylesheet" href="./ci.css">
+  <script src="./ci.js" defer></script>
 </head>
-<body>
+<body id="top">
+  <a class="skip-link" href="#main">跳到正文</a>
+
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="../"><img src="../assets/favicon.svg" width="26" height="26" alt="">口袋Kimi</a>
-      <a class="link" href="../#install">正式版与安装说明</a>
+      <a class="brand" href="../" aria-label="口袋Kimi 首页">
+        <svg class="brand-icon" viewBox="14 14 80 80" width="26" height="26" aria-hidden="true" focusable="false">
+          <path fill="#1B6EF3" d="M26,14 h56 a12,12 0 0 1 12,12 v56 a12,12 0 0 1 -12,12 h-56 a12,12 0 0 1 -12,-12 v-56 a12,12 0 0 1 12,-12 z"/>
+          <path fill="#FFFFFF" d="M38,30 h7 v19 l15,-19 h9 l-17,19 l18,33 h-9 l-13,-25 l-3,3 v22 h-7 z"/>
+        </svg>
+        <span class="brand-name">口袋Kimi</span>
+      </a>
+      <nav class="site-nav" aria-label="CI 页导航">
+        <ul class="nav-list">
+          <li><a class="nav-link" href="../">正式版</a></li>
+          <li><a class="nav-link" href="#history">历史版本</a></li>
+        </ul>
+      </nav>
     </div>
   </header>
-  <main>
-    <div class="branch">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-        <circle cx="6" cy="5" r="3"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/>
-        <path d="M6 8v8m12-8c0 6-12 2-12 8"/>
-      </svg> dev
-    </div>
-    <h1>CI 开发版</h1>
-    <p>供测试新功能使用，可能不稳定。日常使用建议选择<a class="link" href="../">正式版</a>。</p>
-    <article>
-      <!-- build -->
+
+  <main id="main" tabindex="-1">
+    <div class="ci-page">
+      <section class="ci-intro" aria-labelledby="page-title">
+        <p class="ci-branch">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <circle cx="6" cy="5" r="3"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/>
+            <path d="M6 8v8m12-8c0 6-12 2-12 8"/>
+          </svg>
+          分支 dev
+        </p>
+        <h1 id="page-title">CI 开发版</h1>
+        <p class="ci-lead">手动构建的测试包，可能不稳定，适合想提前试用新功能的用户。追求稳定请使用<a class="link" href="../">正式版</a>。</p>
+      </section>
+
+      <section class="ci-section" aria-label="最新构建">
+        <article class="ci-latest-card">
+          <!-- build -->
+
       <h2>等待首次手动构建</h2>
       <p>签名和校验通过后，这里会提供最新 APK 的直接下载。</p>
-      <!-- /build -->
-    </article>
-    <h2>安装前请留意</h2>
-    <p>开发版与正式版共用应用数据。请先备份重要文件，覆盖安装时无需卸载。卸载会清除应用数据。</p>
-    <p class="note">历史构建见 <a class="link" href="https://github.com/yang12535/kimipocket/actions/workflows/manual-apk.yml">GitHub Actions</a>，下载历史包需登录 GitHub。</p>
+    
+    <!-- /build -->
+        </article>
+      </section>
+
+      <section id="trigger" class="ci-section" aria-labelledby="trigger-title">
+        <h2 id="trigger-title" class="ci-section-title">触发新构建</h2>
+        <div class="ci-trigger-panel">
+          <ol class="ci-steps">
+            <li>打开 GitHub Actions 的手动构建工作流，点击 <strong>Run workflow</strong>，分支确认选择 <code>dev</code>。</li>
+            <li>在 <strong>本次构建说明（description）</strong> 中填写这次想测试的内容或改动重点（选填，最多保留 2000 字），点击 <strong>Run workflow</strong>。</li>
+            <li>测试与签名全部通过后本页自动更新：新包进入上方最新构建，旧包连同更新说明一起转入下方历史版本。</li>
+          </ol>
+
+          <div class="ci-rule-grid">
+            <div class="ci-rule">
+              <p class="ci-rule-title">填写了构建说明</p>
+              <p class="ci-rule-desc">历史版本直接展示你写的说明原文；该版本区间对应的 PR / commit 文本收在「PR / commit 原文」折叠区里，需要核对时再展开。</p>
+            </div>
+            <div class="ci-rule">
+              <p class="ci-rule-title">没有填写构建说明</p>
+              <p class="ci-rule-desc">不代写总结，直接引用该版本区间的 PR 说明与 commit 说明原文，展开版本即可看到。</p>
+            </div>
+          </div>
+
+          <div class="ci-trigger-actions">
+            <a class="btn btn-secondary" href="https://github.com/yang12535/kimipocket/actions/workflows/manual-apk.yml">前往 GitHub 触发构建</a>
+            <span class="ci-trigger-hint">需登录 GitHub 且对仓库有写权限</span>
+          </div>
+
+          <div class="ci-cli">
+            <p class="ci-cli-label">命令行触发（与网页填写等价）：</p>
+            <div class="ci-cli-row">
+              <code class="ci-cli-code">gh workflow run manual-apk.yml --ref dev -f description="这里填写构建说明"</code>
+              <button type="button" class="ci-btn-ghost" data-copy='gh workflow run manual-apk.yml --ref dev -f description="这里填写构建说明"' hidden>复制</button>
+            </div>
+          </div>
+
+          <p class="ci-range-note">更新区间怎么算：每个版本收录「上一个成功的 CI 构建 → 本构建提交」之间进入 <code>dev</code> 的提交与 PR。失败的构建不单独占行，它带入的提交会自动并入下一个成功版本；最老一条记录对比 <code>dev</code> 与 <code>master</code> 的分叉点。</p>
+        </div>
+      </section>
+
+      <section id="history" class="ci-section" aria-labelledby="history-title">
+        <h2 id="history-title" class="ci-section-title">历史版本</h2>
+        <!-- history -->
+
+        <p class="ci-empty-history">历史版本会在首次成功构建后自动生成。</p>
+        
+    <!-- /history -->
+      </section>
+
+      <section class="ci-section" aria-labelledby="notice-title">
+        <h2 id="notice-title" class="ci-section-title">安装前请留意</h2>
+        <ul class="ci-notice-list">
+          <li>开发版与正式版共用签名证书和应用数据。覆盖安装无需卸载，登录态与文件保留；卸载会清除全部应用数据。</li>
+          <li>新版本有问题时，在上方「历史版本」展开上一个正常的版本下载覆盖安装即可回退，同样不要卸载。</li>
+          <li>版本号形如 <code>0.6.0+ci.4</code>，应用内版本检查仍以正式版 Release 为准，不会推送 CI 开发包。</li>
+        </ul>
+      </section>
+    </div>
   </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>口袋Kimi 是个人开源封装项目（非 Kimi 官方出品）。CI 页面仅列出已校验签名证书的开发构建。</p>
+      <ul class="footer-links" role="list">
+        <li><a class="link" href="../">正式版首页</a></li>
+        <li><a class="link" href="https://github.com/yang12535/kimipocket/releases">Releases</a></li>
+        <li><a class="link" href="https://github.com/yang12535/kimipocket/actions/workflows/manual-apk.yml">GitHub Actions</a></li>
+        <li><a class="link" href="#top">回到顶部</a></li>
+      </ul>
+    </div>
+  </footer>
 </body>
 </html>

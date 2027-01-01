@@ -1,0 +1,599 @@
+/* CI 开发版页 — 复用官网 styles.css 的色板与组件变量，不覆盖全局标签选择器。
+ * 零渐变、零入场动画；交互反馈仅限展开/悬停状态本身。
+ */
+
+.ci-page {
+  width: min(820px, 100%);
+  margin-inline: auto;
+  padding-inline: 32px;
+}
+
+.ci-intro {
+  padding-top: 44px;
+}
+
+.ci-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 11px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--link);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.ci-intro h1 {
+  margin-top: 14px;
+  font-size: clamp(2rem, 5vw, 2.75rem);
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.ci-lead {
+  margin-top: 12px;
+  max-width: 36em;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.ci-section {
+  margin-top: 38px;
+}
+
+.ci-section-title {
+  font-size: 1.375rem;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.ci-latest-card {
+  padding: clamp(20px, 4vw, 30px);
+  background: var(--surface);
+  border: 1px solid #39465f;
+  border-radius: 16px;
+}
+
+.ci-latest-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.ci-latest-ver {
+  font-size: clamp(1.375rem, 3.5vw, 1.75rem);
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ci-latest-meta {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ci-latest-desc {
+  margin-top: 18px;
+}
+
+.ci-latest-fallback {
+  margin-top: 18px;
+  padding: 14px 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.ci-latest-topic {
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+.ci-latest-topic .ci-topic-desc {
+  color: inherit;
+}
+
+.ci-latest-jump {
+  margin-top: 6px;
+  font-size: 0.875rem;
+}
+
+.ci-download-row {
+  margin-top: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.ci-meta-links {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.ci-attempt {
+  color: var(--muted);
+}
+
+/* 构建说明与原文引用 */
+.ci-desc-box {
+  padding: 14px 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--brand);
+  border-radius: 10px;
+}
+
+.ci-block-label {
+  color: var(--link);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.ci-desc-text {
+  margin-top: 6px;
+  color: var(--text);
+  font-size: 0.96875rem;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ci-no-desc-note {
+  margin-bottom: 14px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.ci-raw {
+  margin-top: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.ci-raw-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ci-raw-summary::-webkit-details-marker {
+  display: none;
+}
+
+.ci-raw-summary:hover {
+  background: var(--elevated);
+}
+
+.ci-raw-chevron {
+  flex: 0 0 18px;
+  margin-top: 4px;
+  color: var(--muted);
+  transform: rotate(-90deg);
+}
+
+.ci-raw[open] .ci-raw-chevron {
+  color: var(--link);
+  transform: rotate(0deg);
+}
+
+.ci-raw[open] .ci-raw-summary {
+  border-bottom: 1px solid var(--line);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.ci-raw-inner {
+  padding: 14px 16px 16px;
+}
+
+.ci-raw-heading {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.ci-raw-heading + .ci-raw-hint {
+  margin-top: 4px;
+}
+
+.ci-quote-list + .ci-raw-heading {
+  margin-top: 20px;
+}
+
+.ci-quote-list {
+  margin-top: 10px;
+  display: grid;
+  gap: 10px;
+}
+
+.ci-quote {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 2px solid #4a5368;
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.ci-quote-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.ci-quote-ref {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ci-quote-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ci-quote-sha {
+  font-weight: 400;
+}
+
+.ci-quote-body {
+  margin-top: 8px;
+  color: #d8dce4;
+  font-size: 0.875rem;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ci-quote-commit .ci-quote-body {
+  margin-top: 4px;
+  color: var(--text);
+}
+
+.ci-raw-hint {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.ci-empty-range {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+/* 历史版本列表：继承 styles.css 的 .release-item / .release-summary 骨架 */
+.ci-history-toolbar {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.ci-history-hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.ci-history-controls {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.ci-summary {
+  /* 与主页不同的行结构：headline + date 一行，原始说明/PR 标题在下方占整行 */
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "headline side"
+    "topic topic";
+}
+
+.ci-topic-desc {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 展开后完整构建说明紧接下方展示，避免同一段说明重复出现两遍 */
+.ci-item[open] .ci-summary-has-desc {
+  display: none;
+}
+
+.ci-topic-raw {
+  overflow-wrap: anywhere;
+}
+
+.ci-body {
+  padding-top: 16px;
+}
+
+.ci-item-foot {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.ci-item-foot .ci-meta-links {
+  margin-top: 12px;
+}
+
+.ci-dl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.ci-dl-size {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.ci-unavailable {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.ci-unavailable-link {
+  margin-top: 4px;
+  font-size: 0.875rem;
+}
+
+.ci-sha {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.ci-sha-label {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.ci-sha-code {
+  font-size: 0.78rem;
+  color: var(--muted);
+  word-break: break-all;
+  user-select: all;
+}
+
+.ci-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 5px 12px;
+  background: var(--elevated);
+  border: 1px solid #4b5262;
+  border-radius: 8px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ci-btn-ghost:hover {
+  border-color: var(--brand);
+  background: var(--seg-active);
+}
+
+/* 触发新构建说明面板 */
+.ci-trigger-panel {
+  margin-top: 14px;
+  padding: clamp(18px, 3.5vw, 26px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.ci-steps {
+  margin: 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+
+.ci-steps li::marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ci-rule-grid {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ci-rule {
+  padding: 14px 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.ci-rule-title {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.ci-rule-desc {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+
+.ci-trigger-actions {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.ci-trigger-hint {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.ci-cli {
+  margin-top: 16px;
+}
+
+.ci-cli-label {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.ci-cli-row {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.ci-cli-code {
+  font-size: 0.8125rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.ci-range-note {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.7;
+}
+
+/* 安装注意事项 */
+.ci-notice-list {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.ci-notice-list li {
+  position: relative;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+
+.ci-notice-list li::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 0.72em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
+.ci-empty-history {
+  margin-top: 14px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+
+@media (max-width: 767px) {
+  .ci-page {
+    padding-inline: 16px;
+  }
+
+  .ci-intro {
+    padding-top: 26px;
+  }
+
+  .ci-section {
+    margin-top: 30px;
+  }
+
+  .ci-rule-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ci-summary {
+    padding: 14px 16px;
+  }
+
+  .ci-body {
+    padding: 14px 16px 16px;
+  }
+}
+
