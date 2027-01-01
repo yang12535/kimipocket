@@ -171,7 +171,11 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 
 ### 手动构建开发包
 
-- 功能分支的 PR 以 `dev` 为目标。推送和 PR 都不触发 Android 工作流。在 [Actions](https://github.com/yang12535/kimipocket/actions/workflows/manual-apk.yml) 点 Run workflow，分支选 `dev`，或运行 `gh workflow run manual-apk.yml --ref dev`。测试、校验和签名通过后，[开发版下载页](https://yang12535.github.io/kimipocket/ci/) 提供最新签名 APK。历史包按 Actions 保留期保存，不创建 Tag 或 Release。
+- 功能分支的 PR 以 `dev` 为目标。推送和 PR 都不触发 Android 工作流。在 [Actions](https://github.com/yang12535/kimipocket/actions/workflows/manual-apk.yml) 点 Run workflow，分支选 `dev`，或运行 `gh workflow run manual-apk.yml --ref dev`（可带 `-f description="构建说明"`）。测试、校验和签名通过后，[开发版下载页](https://yang12535.github.io/kimipocket/ci/) 提供最新签名 APK 与历史版本记录，不创建 Tag 或 Release。
+  - `description` 构建说明选填（最多保留 2000 字）。工作流把它写入签名产物内的 `build-info.json`（用户输入只经环境变量传给 Python，不拼进 shell 脚本，也不进 `SHA256SUMS`）。生成 CI 页面时：`build-info.json` 的 `run_number` / `run_id` / `sha` 必须与该工作流运行一致。
+  - 有构建说明的版本：历史行与展开详情直接展示说明原文，对应区间的 PR / commit 说明原文收在「PR / commit 原文」折叠区里；没有构建说明的版本：不代写总结，展开后直接列出 PR 与 commit 说明原文引用。所有外部文本（说明、PR 标题/正文、commit message）渲染进 HTML 前一律转义并按纯文本展示（`pre-wrap`）。
+  - 每个版本的更新区间是「上一个成功的 CI 构建 `head_sha` → 本构建 `head_sha`」（`compare` 三点比较，取 merge-base 起算；最老一条记录对比 `master`）。失败/取消的构建不占版本行，其提交会并入下一个成功版本。
+  - 最新包固定放在 `/ci/kimipocket.apk` 以兼容旧链接；官网还留存最近若干个签名 APK（默认最多 8 个、总体积预算 780 MiB，防止撑大 Pages 站点）。旧包优先从官网 CDN 回取并复验签名证书与 SHA-256，取不到再从 Actions artifact 下载；超出留存数量的旧版本仍展示版本号、SHA-256（如已知）与更新原文，并附 Actions 运行链接。区间与 PR 元数据缓存在随站点发布的 `/ci/history.json` 中供下次部署复用；若线上 `history.json` 因非 404 错误（网络故障/5xx/损坏）无法读取，本次部署直接报错终止而不覆盖线上，防止丢失仅存于官网的旧包。
 - 手动工作流独立计数，每次新运行加一，重试沿用原编号，失败或取消也会占号。比如 `0.6.0+ci.1`、`0.6.0+ci.2` 的 `versionCode` 均沿用源码的 18，更新检查忽略加号后的构建信息。使用相同包名和证书覆盖安装，无需卸载。旧式 CI 68、69、72 的安装编号高于 18，无法直接覆盖回 18。
 - 签名仅在限制为 `dev` 分支的 `dev-release` 环境执行。环境 Secrets 为 `KIMIPOCKET_CI_KEYSTORE_BASE64`、`KIMIPOCKET_CI_STORE_PASSWORD`、`KIMIPOCKET_CI_KEY_ALIAS` 和 `KIMIPOCKET_CI_KEY_PASSWORD`。缺少签名配置时任务失败。签名和官网发布均校验证书，默认使用 0.6.0 证书，轮换时更新仓库变量 `KIMIPOCKET_CI_CERT_SHA256`。
 - CI 从 `KIMIPOCKET_RUNTIME_RELEASE` 指定的正式资产标签取运行时，默认 `v0.6.0`。如果分支更新了 home 种子，CI 会从源码重打种子，两个包始终按分支提交的哈希清单验证。
