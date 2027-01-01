@@ -398,7 +398,7 @@ async function newMobilePage(browser, width, height, origin, token) {
     if (req.url().startsWith(`${origin}/api/`) && req.method() !== 'GET') {
       const p = new URL(req.url()).pathname;
       let bodyJson = null;
-      if (p === '/api/v1/ui-preferences') {
+      if (p === '/api/v1/ui-preferences' || p === '/api/v1/client-configs/batch') {
         try { bodyJson = JSON.parse(req.postData() || 'null'); } catch (_) { bodyJson = null; }
       }
       results.apiWrites.push({ method: req.method(), path: p, bodyJson });
@@ -509,11 +509,12 @@ async function shot(page, fileName) {
       return { first: r1, second: r2, screenshot: shotPath };
     });
 
-    // 2. All 10 tabs switch cleanly, zero horizontal overflow, native mobile shell behind.
-    await runCheck('2-ten-tabs-no-overflow-mobile-shell-behind', async () => {
+    // 2. All 9 tabs and the separate extensions link switch cleanly, zero horizontal overflow, native mobile shell behind.
+    await runCheck('2-tabs-no-overflow-mobile-shell-behind', async () => {
       const tabsLocator = page.locator('.ui-dialog.settings-dialog .settings-tab-list [role="tab"]');
       const count = await tabsLocator.count();
-      assert.strictEqual(count, 10, `expected 10 visible settings tabs, got ${count}`);
+      assert.strictEqual(count, 9, `expected 9 visible settings tabs, got ${count}`);
+      assert.ok(await page.locator('.settings-dialog [data-settings-link=extensions]').isVisible(), 'extensions link missing');
       const tabResults = [];
       for (let i = 0; i < count; i++) {
         await tabsLocator.nth(i).click();
@@ -806,11 +807,27 @@ async function shot(page, fileName) {
       }
     });
 
+    await runCheck('extensions-mobile-entry-and-back', async () => {
+      assert.strictEqual(await evalBridge(page, openJsSource), 'opened');
+      await waitForSettings(page, true);
+      await page.locator('.settings-dialog [data-settings-link=extensions]').click({ timeout: 5000 });
+      await waitForSettings(page, false);
+      const search = page.locator('.ext-page .ext-toolbar input').first();
+      await search.click({ timeout: 5000 });
+      assert.ok(await search.evaluate(el => document.activeElement === el));
+      await page.goBack({ timeout: 5000 });
+      await page.locator('.ext-page').waitFor({ state: 'hidden', timeout: 5000 });
+      assert.ok(await page.locator('.ms-chrome').isVisible());
+    });
+
     // Ensure no configuration or AGENTS.md file was persisted by our flows.
     await runCheck('7-read-only-persistence-guard', async () => {
-      // The only expected non-GET request is test setup clicking "Skip" on the
+      // The only expected configuration write is test setup clicking "Skip" on the
       // first-run onboarding dialog (sets onboarding.completed=true in temp HOME).
       const unexpectedWrites = results.apiWrites.filter((entry) => {
+        // 2.12 getClientConfigs() batches read-only lookups via POST.
+        if (entry.path === '/api/v1/client-configs/batch' && entry.method === 'POST' &&
+            Array.isArray(entry.bodyJson?.names) && Object.keys(entry.bodyJson).length === 1) return false;
         if (entry.path === '/api/v1/ui-preferences' && entry.method === 'PATCH') {
           const parsed = entry.bodyJson;
           const ops = parsed && Array.isArray(parsed.ops) ? parsed.ops : [];

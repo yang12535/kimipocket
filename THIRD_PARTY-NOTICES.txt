@@ -64,16 +64,16 @@ THIRD-PARTY NOTICES / 第三方许可声明
 ==============================================================================
 1. 内置 AI 引擎：Kimi Code（KCC，npm 包 @moonshot-ai/kimi-code）
 ==============================================================================
-包名与版本：@moonshot-ai/kimi-code 2.11.0
+包名与版本：@moonshot-ai/kimi-code 2.12.0
 package.json 声明许可：MIT
 上游项目：https://github.com/MoonshotAI/kimi-code （npm: https://www.npmjs.com/package/@moonshot-ai/kimi-code）
-运行时位置：usr/lib/node_modules/@moonshot-ai/kimi-code/（含 dist/main.mjs、web-dist/ 前端 bundle、scripts/ 与 native/linux/prebuilds 下的 linux-platform-x11.node）
-说明：KCC 自身及其 native/linux 预构建原生模块均为 KCC 包的一部分，遵循下方 KCC LICENSE（MIT）。KCC 代码目录内无
-独立的 node_modules 目录；其打包进 dist/main.mjs 与 web-dist/assets/*.js 的第三方 JavaScript 库许可信息见 1.2，
+运行时位置：usr/lib/node_modules/@moonshot-ai/kimi-code/（含 dist/main.mjs、dist/app.mjs、web-dist/ 前端 bundle、scripts/ 与 native/ 下的 Linux、macOS 和 Windows 预构建模块）
+说明：KCC 自身及其 native/ 预构建原生模块均为 KCC 包的一部分，遵循下方 KCC LICENSE（MIT）。KCC 代码目录内无
+独立的 node_modules 目录；其打包进 dist/app.mjs 与 web-dist/assets/*.js 的第三方 JavaScript 库许可信息见 1.2，
 web-dist 打包字体许可信息见 1.3。
 
 --- 1.1 KCC 主 LICENSE ---
------ BEGIN VERBATIM sha256=23cc68e17992e0b512ae2e80afc5787d7d8e0fbfbdb4fff54ec0245508fa400e : @moonshot-ai/kimi-code 2.11.0 /LICENSE -----
+----- BEGIN VERBATIM sha256=23cc68e17992e0b512ae2e80afc5787d7d8e0fbfbdb4fff54ec0245508fa400e : @moonshot-ai/kimi-code 2.12.0 /LICENSE -----
 MIT License
 
 Copyright (c) 2026 Moonshot AI
@@ -99,14 +99,14 @@ SOFTWARE.
 ----- END VERBATIM -----
 
 --- 1.2 KCC 打包 JS 产物中的第三方库内嵌许可声明 ---
-提取方式：遍历 KCC 包内 .js / .mjs 文件（含 dist/main.mjs 与 web-dist/assets/*.js）中的 /*! ... */ 注释块与含 @license
+提取方式：遍历 KCC 包内 .js / .mjs 文件（含 dist/app.mjs 与 web-dist/assets/*.js）中的 /*! ... */ 注释块与含 @license
 的 /** ... */ 文档块，剔除纯 bundler 标记（#__NO_SIDE_EFFECTS__ 等）及非许可文本后，保留含 copyright / license /
 licensed / SPDX-License-Identifier 的真实法律声明块并按内容去重，共 35 段。每段下方列出其所在的包内相对文件路径
 （同一声明出现在多个文件时全部列出）。声明中指向的 MIT / BSD-3-Clause / Apache-2.0 / MPL-2.0 许可全文亦在本文件
 内完整给出（MIT 通用条款与 BSD-3-Clause 全文附于本节下方，Apache-2.0 与 MPL-2.0 全文附于第 2.4/2.2 节）。
 
-[1.2-01] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=3e464606dc202250e7f1fa78c32f9d9f96479a7114a590b606efe4fa515d1aee : KCC 内嵌许可块 01（来源：dist/main.mjs） -----
+[1.2-01] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=3e464606dc202250e7f1fa78c32f9d9f96479a7114a590b606efe4fa515d1aee : KCC 内嵌许可块 01（来源：dist/app.mjs） -----
 /*!
 			* Copyright (c) Squirrel Chat et al., All rights reserved.
 			* SPDX-License-Identifier: BSD-3-Clause
@@ -136,8 +136,8 @@ licensed / SPDX-License-Identifier 的真实法律声明块并按内容去重，
 			*/
 ----- END VERBATIM -----
 
-[1.2-02] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=bb910b579faf981d932431d790f3f8cfd2347e61a7e8398cd773b4df04a8faf1 : KCC 内嵌许可块 02（来源：dist/main.mjs） -----
+[1.2-02] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=bb910b579faf981d932431d790f3f8cfd2347e61a7e8398cd773b4df04a8faf1 : KCC 内嵌许可块 02（来源：dist/app.mjs） -----
 /*!
 * Bowser - a browser detector
 * https://github.com/bowser-js/bowser
@@ -146,8 +146,8 @@ licensed / SPDX-License-Identifier 的真实法律声明块并按内容去重，
 */
 ----- END VERBATIM -----
 
-[1.2-03] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=cb079f14fcdc6ee0dba26485f313981e1f911f2b043c698dd29760dcf5c558bf : KCC 内嵌许可块 03（来源：dist/main.mjs） -----
+[1.2-03] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=cb079f14fcdc6ee0dba26485f313981e1f911f2b043c698dd29760dcf5c558bf : KCC 内嵌许可块 03（来源：dist/app.mjs） -----
 /*!
 * Bowser - a browser detector
 * https://github.com/lancedikson/bowser
@@ -156,8 +156,8 @@ licensed / SPDX-License-Identifier 的真实法律声明块并按内容去重，
 */
 ----- END VERBATIM -----
 
-[1.2-04] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=89bf1cbf1617b8c6df04e0c66d34e1d17f8c19918aa2a7dac1128c9ad877ff4f : KCC 内嵌许可块 04（来源：dist/main.mjs） -----
+[1.2-04] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=89bf1cbf1617b8c6df04e0c66d34e1d17f8c19918aa2a7dac1128c9ad877ff4f : KCC 内嵌许可块 04（来源：dist/app.mjs） -----
 /*!
 * Copyright (c) Squirrel Chat et al., All rights reserved.
 * SPDX-License-Identifier: BSD-3-Clause
@@ -187,8 +187,8 @@ licensed / SPDX-License-Identifier 的真实法律声明块并按内容去重，
 */
 ----- END VERBATIM -----
 
-[1.2-05] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=7ce43aa423119d6d30731f7ac04b9cca45959341c8aa122e816bfa6011ca9b13 : KCC 内嵌许可块 05（来源：dist/main.mjs） -----
+[1.2-05] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=7ce43aa423119d6d30731f7ac04b9cca45959341c8aa122e816bfa6011ca9b13 : KCC 内嵌许可块 05（来源：dist/app.mjs） -----
 /*!
 * proxy-addr
 * Copyright(c) 2021 Fastify collaborators
@@ -197,43 +197,43 @@ licensed / SPDX-License-Identifier 的真实法律声明块并按内容去重，
 */
 ----- END VERBATIM -----
 
-[1.2-06] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=84b2c954d6200de769c1681b40f2098af436ff195e45f1445f8690d7a4354e43 : KCC 内嵌许可块 06（来源：dist/main.mjs） -----
+[1.2-06] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=84b2c954d6200de769c1681b40f2098af436ff195e45f1445f8690d7a4354e43 : KCC 内嵌许可块 06（来源：dist/app.mjs） -----
 /*! chokidar - MIT License (c) 2012 Paul Miller (paulmillr.com) */
 ----- END VERBATIM -----
 
-[1.2-07] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=600941525040549a4ff0945808fad3c0081687fc7ca77336788e53963dd10251 : KCC 内嵌许可块 07（来源：dist/main.mjs） -----
+[1.2-07] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=600941525040549a4ff0945808fad3c0081687fc7ca77336788e53963dd10251 : KCC 内嵌许可块 07（来源：dist/app.mjs） -----
 /*! fetch-blob. MIT License. Jimmy Wärting <https://jimmy.warting.se/opensource> */
 ----- END VERBATIM -----
 
-[1.2-08] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=2337029828ec5a04414ff9716cd9eb46a19a042d6a2c4d88c649d20df07d6a42 : KCC 内嵌许可块 08（来源：dist/main.mjs） -----
+[1.2-08] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=2337029828ec5a04414ff9716cd9eb46a19a042d6a2c4d88c649d20df07d6a42 : KCC 内嵌许可块 08（来源：dist/app.mjs） -----
 /*! formdata-polyfill. MIT License. Jimmy Wärting <https://jimmy.warting.se/opensource> */
 ----- END VERBATIM -----
 
-[1.2-09] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=1f5355aac345be1cd108490f567be610e435d8fa498637356c90c38730b65858 : KCC 内嵌许可块 09（来源：dist/main.mjs） -----
+[1.2-09] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=1f5355aac345be1cd108490f567be610e435d8fa498637356c90c38730b65858 : KCC 内嵌许可块 09（来源：dist/app.mjs） -----
 /*! js-yaml 4.1.1 https://github.com/nodeca/js-yaml @license MIT */
 ----- END VERBATIM -----
 
-[1.2-10] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=56c8e3c276359326460686cf1ee8d799a33122ce50b55d895b0f1cc909f8fcac : KCC 内嵌许可块 10（来源：dist/main.mjs） -----
+[1.2-10] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=56c8e3c276359326460686cf1ee8d799a33122ce50b55d895b0f1cc909f8fcac : KCC 内嵌许可块 10（来源：dist/app.mjs） -----
 /*! node-domexception. MIT License. Jimmy Wärting <https://jimmy.warting.se/opensource> */
 ----- END VERBATIM -----
 
-[1.2-11] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=6d66f8a8dbf5b053a2c38f284491f9a14630acf26586e368cd7691ae0287da82 : KCC 内嵌许可块 11（来源：dist/main.mjs） -----
+[1.2-11] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=6d66f8a8dbf5b053a2c38f284491f9a14630acf26586e368cd7691ae0287da82 : KCC 内嵌许可块 11（来源：dist/app.mjs） -----
 /*! safe-buffer. MIT License. Feross Aboukhadijeh <https://feross.org/opensource> */
 ----- END VERBATIM -----
 
-[1.2-12] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=3e981c50590c1237334f5399b4747edcb8dc23f509df80ad67b32f29caec69d4 : KCC 内嵌许可块 12（来源：dist/main.mjs） -----
+[1.2-12] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=3e981c50590c1237334f5399b4747edcb8dc23f509df80ad67b32f29caec69d4 : KCC 内嵌许可块 12（来源：dist/app.mjs） -----
 /*! ws. MIT License. Einar Otto Stangvik <einaros@gmail.com> */
 ----- END VERBATIM -----
 
-[1.2-13] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=ca1c6534533fe11362572139082e313ab141baf9828bbad960bfe1587d291aff : KCC 内嵌许可块 13（来源：dist/main.mjs） -----
+[1.2-13] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=ca1c6534533fe11362572139082e313ab141baf9828bbad960bfe1587d291aff : KCC 内嵌许可块 13（来源：dist/app.mjs） -----
 /**
 	* @license
 	* web-streams-polyfill v3.3.3
@@ -243,8 +243,8 @@ licensed / SPDX-License-Identifier 的真实法律声明块并按内容去重，
 	*/
 ----- END VERBATIM -----
 
-[1.2-14] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=4e36c323db50d7a17e91817deffff687046c0d6208db9e7f0667ad5e7b5166ce : KCC 内嵌许可块 14（来源：dist/main.mjs） -----
+[1.2-14] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=4e36c323db50d7a17e91817deffff687046c0d6208db9e7f0667ad5e7b5166ce : KCC 内嵌许可块 14（来源：dist/app.mjs） -----
 /**
 	* @license bcrypt.js (c) 2013 Daniel Wirtz <dcode@dcode.io>
 	* Released under the Apache License, Version 2.0
@@ -252,8 +252,8 @@ licensed / SPDX-License-Identifier 的真实法律声明块并按内容去重，
 	*/
 ----- END VERBATIM -----
 
-[1.2-15] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=5ebebac1e574b8aedec6161f9fd67f62b173e1f84741ebb1f81a88c793e152dc : KCC 内嵌许可块 15（来源：dist/main.mjs） -----
+[1.2-15] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=5ebebac1e574b8aedec6161f9fd67f62b173e1f84741ebb1f81a88c793e152dc : KCC 内嵌许可块 15（来源：dist/app.mjs） -----
 /**
 * @license
 * Copyright 2025 Google LLC
@@ -261,8 +261,8 @@ licensed / SPDX-License-Identifier 的真实法律声明块并按内容去重，
 */
 ----- END VERBATIM -----
 
-[1.2-16] 来源文件（包内相对路径）：dist/main.mjs
------ BEGIN VERBATIM sha256=2cc25e4e25ecf469cc41e09be6256dee497a490c71ed1260f870c900013749a7 : KCC 内嵌许可块 16（来源：dist/main.mjs） -----
+[1.2-16] 来源文件（包内相对路径）：dist/app.mjs
+----- BEGIN VERBATIM sha256=2cc25e4e25ecf469cc41e09be6256dee497a490c71ed1260f870c900013749a7 : KCC 内嵌许可块 16（来源：dist/app.mjs） -----
 /**
 * toad-cache
 *
@@ -272,8 +272,8 @@ licensed / SPDX-License-Identifier 的真实法律声明块并按内容去重，
 */
 ----- END VERBATIM -----
 
-[1.2-17] 来源文件（包内相对路径）：web-dist/assets/addon-fit-DOCEibfw.js, web-dist/assets/addon-web-links-Ca1XROj4.js, web-dist/assets/addon-webgl-BRBWwLY7.js, web-dist/assets/xterm-Bb8UKAlD.js
------ BEGIN VERBATIM sha256=51efd6166215500b30d7cdfbeaa590942256710f5d0e32d3818549f566787e3a : KCC 内嵌许可块 17（来源：web-dist/assets/addon-fit-DOCEibfw.js, web-dist/assets/addon-web-links-Ca1XROj4.js, web-dist/assets/addon-webgl-BRBWwLY7.js, web-dist/assets/xterm-Bb8UKAlD.js） -----
+[1.2-17] 来源文件（包内相对路径）：web-dist/assets/addon-fit-DOCEibfw.js、web-dist/assets/addon-web-links-Ca1XROj4.js、web-dist/assets/addon-webgl-BRBWwLY7.js、web-dist/assets/xterm-Bb8UKAlD.js
+----- BEGIN VERBATIM sha256=51efd6166215500b30d7cdfbeaa590942256710f5d0e32d3818549f566787e3a : KCC 内嵌许可块 17（来源：web-dist/assets/addon-fit-DOCEibfw.js、web-dist/assets/addon-web-links-Ca1XROj4.js、web-dist/assets/addon-webgl-BRBWwLY7.js、web-dist/assets/xterm-Bb8UKAlD.js） -----
 /**
  * Copyright (c) 2014-2024 The xterm.js authors. All rights reserved.
  * @license MIT
@@ -318,8 +318,8 @@ https://github.com/jquery/jquery/blob/master/src/event.js
 /*! Runge-Kutta spring physics function generator. Adapted from Framer.js, copyright Koen Bok. MIT License: http://en.wikipedia.org/wiki/MIT_License */
 ----- END VERBATIM -----
 
-[1.2-22] 来源文件（包内相对路径）：web-dist/assets/index-C4y9pPmb.js
------ BEGIN VERBATIM sha256=4fb994847a792f7e788e2dd71a2505280ed0a427cd90fa202c274a054eff0582 : KCC 内嵌许可块 22（来源：web-dist/assets/index-C4y9pPmb.js） -----
+[1.2-22] 来源文件（包内相对路径）：web-dist/assets/index-DLsfXCGS.js
+----- BEGIN VERBATIM sha256=4fb994847a792f7e788e2dd71a2505280ed0a427cd90fa202c274a054eff0582 : KCC 内嵌许可块 22（来源：web-dist/assets/index-DLsfXCGS.js） -----
 /*!
   * core-base v11.4.22
   * (c) 2026 kazuya kawaguchi
@@ -327,8 +327,8 @@ https://github.com/jquery/jquery/blob/master/src/event.js
   */
 ----- END VERBATIM -----
 
-[1.2-23] 来源文件（包内相对路径）：web-dist/assets/index-C4y9pPmb.js
------ BEGIN VERBATIM sha256=441d27c054bb4f95d784eb0133f22bcc72347d0bc99a24f171cbc4578243afbc : KCC 内嵌许可块 23（来源：web-dist/assets/index-C4y9pPmb.js） -----
+[1.2-23] 来源文件（包内相对路径）：web-dist/assets/index-DLsfXCGS.js
+----- BEGIN VERBATIM sha256=441d27c054bb4f95d784eb0133f22bcc72347d0bc99a24f171cbc4578243afbc : KCC 内嵌许可块 23（来源：web-dist/assets/index-DLsfXCGS.js） -----
 /*!
   * message-compiler v11.4.22
   * (c) 2026 kazuya kawaguchi
@@ -336,8 +336,8 @@ https://github.com/jquery/jquery/blob/master/src/event.js
   */
 ----- END VERBATIM -----
 
-[1.2-24] 来源文件（包内相对路径）：web-dist/assets/index-C4y9pPmb.js
------ BEGIN VERBATIM sha256=b0a586d7402eb16cf7436134ddc7fcbde1082afbdca5651ab834f6fb2407ab26 : KCC 内嵌许可块 24（来源：web-dist/assets/index-C4y9pPmb.js） -----
+[1.2-24] 来源文件（包内相对路径）：web-dist/assets/index-DLsfXCGS.js
+----- BEGIN VERBATIM sha256=b0a586d7402eb16cf7436134ddc7fcbde1082afbdca5651ab834f6fb2407ab26 : KCC 内嵌许可块 24（来源：web-dist/assets/index-DLsfXCGS.js） -----
 /*!
   * shared v11.4.22
   * (c) 2026 kazuya kawaguchi
@@ -345,8 +345,8 @@ https://github.com/jquery/jquery/blob/master/src/event.js
   */
 ----- END VERBATIM -----
 
-[1.2-25] 来源文件（包内相对路径）：web-dist/assets/index-C4y9pPmb.js
------ BEGIN VERBATIM sha256=5bc739788556019ca6ca9c5a1a1271695bed3e62077e469301e65f14babada23 : KCC 内嵌许可块 25（来源：web-dist/assets/index-C4y9pPmb.js） -----
+[1.2-25] 来源文件（包内相对路径）：web-dist/assets/index-DLsfXCGS.js
+----- BEGIN VERBATIM sha256=5bc739788556019ca6ca9c5a1a1271695bed3e62077e469301e65f14babada23 : KCC 内嵌许可块 25（来源：web-dist/assets/index-DLsfXCGS.js） -----
 /*!
   * vue-i18n v11.4.22
   * (c) 2026 kazuya kawaguchi
@@ -354,8 +354,8 @@ https://github.com/jquery/jquery/blob/master/src/event.js
   */
 ----- END VERBATIM -----
 
-[1.2-26] 来源文件（包内相对路径）：web-dist/assets/index-C4y9pPmb.js
------ BEGIN VERBATIM sha256=da8f806573a1c13e9fa753bd470222d3a303fca3e3ff84f337eca8139256bfed : KCC 内嵌许可块 26（来源：web-dist/assets/index-C4y9pPmb.js） -----
+[1.2-26] 来源文件（包内相对路径）：web-dist/assets/index-DLsfXCGS.js
+----- BEGIN VERBATIM sha256=da8f806573a1c13e9fa753bd470222d3a303fca3e3ff84f337eca8139256bfed : KCC 内嵌许可块 26（来源：web-dist/assets/index-DLsfXCGS.js） -----
 /*!
  * pinia v4.0.3
  * (c) 2026 Eduardo San Martin Morote
@@ -363,8 +363,8 @@ https://github.com/jquery/jquery/blob/master/src/event.js
  */
 ----- END VERBATIM -----
 
-[1.2-27] 来源文件（包内相对路径）：web-dist/assets/index-C4y9pPmb.js
------ BEGIN VERBATIM sha256=b82cc4b962d1ca14e8b14f434d8ef3668ff2eb844212d3ba200290a3a539596c : KCC 内嵌许可块 27（来源：web-dist/assets/index-C4y9pPmb.js） -----
+[1.2-27] 来源文件（包内相对路径）：web-dist/assets/index-DLsfXCGS.js
+----- BEGIN VERBATIM sha256=b82cc4b962d1ca14e8b14f434d8ef3668ff2eb844212d3ba200290a3a539596c : KCC 内嵌许可块 27（来源：web-dist/assets/index-DLsfXCGS.js） -----
 /*!
  * vue-router v4.6.5
  * (c) 2026 Eduardo San Martin Morote
@@ -372,8 +372,8 @@ https://github.com/jquery/jquery/blob/master/src/event.js
  */
 ----- END VERBATIM -----
 
-[1.2-28] 来源文件（包内相对路径）：web-dist/assets/index-C4y9pPmb.js
------ BEGIN VERBATIM sha256=e7ce2f0bbad452768370e604e6e6f7b339e9ea5bab0276a210d047b3721c3cd5 : KCC 内嵌许可块 28（来源：web-dist/assets/index-C4y9pPmb.js） -----
+[1.2-28] 来源文件（包内相对路径）：web-dist/assets/index-DLsfXCGS.js
+----- BEGIN VERBATIM sha256=e7ce2f0bbad452768370e604e6e6f7b339e9ea5bab0276a210d047b3721c3cd5 : KCC 内嵌许可块 28（来源：web-dist/assets/index-DLsfXCGS.js） -----
 /**
 * @vue/reactivity v3.5.35
 * (c) 2018-present Yuxi (Evan) You and Vue contributors
@@ -381,8 +381,8 @@ https://github.com/jquery/jquery/blob/master/src/event.js
 **/
 ----- END VERBATIM -----
 
-[1.2-29] 来源文件（包内相对路径）：web-dist/assets/index-C4y9pPmb.js
------ BEGIN VERBATIM sha256=6f10fbdfe9434c74440c4e4af65835af32d00da030729acfad20a21550a2d3fc : KCC 内嵌许可块 29（来源：web-dist/assets/index-C4y9pPmb.js） -----
+[1.2-29] 来源文件（包内相对路径）：web-dist/assets/index-DLsfXCGS.js
+----- BEGIN VERBATIM sha256=6f10fbdfe9434c74440c4e4af65835af32d00da030729acfad20a21550a2d3fc : KCC 内嵌许可块 29（来源：web-dist/assets/index-DLsfXCGS.js） -----
 /**
 * @vue/runtime-core v3.5.35
 * (c) 2018-present Yuxi (Evan) You and Vue contributors
@@ -390,8 +390,8 @@ https://github.com/jquery/jquery/blob/master/src/event.js
 **/
 ----- END VERBATIM -----
 
-[1.2-30] 来源文件（包内相对路径）：web-dist/assets/index-C4y9pPmb.js
------ BEGIN VERBATIM sha256=f70e3e46a51cd8785c4ad6e2be90c6971f815de828eb7a51ee26b9aeb71d72e5 : KCC 内嵌许可块 30（来源：web-dist/assets/index-C4y9pPmb.js） -----
+[1.2-30] 来源文件（包内相对路径）：web-dist/assets/index-DLsfXCGS.js
+----- BEGIN VERBATIM sha256=f70e3e46a51cd8785c4ad6e2be90c6971f815de828eb7a51ee26b9aeb71d72e5 : KCC 内嵌许可块 30（来源：web-dist/assets/index-DLsfXCGS.js） -----
 /**
 * @vue/runtime-dom v3.5.35
 * (c) 2018-present Yuxi (Evan) You and Vue contributors
@@ -399,8 +399,8 @@ https://github.com/jquery/jquery/blob/master/src/event.js
 **/
 ----- END VERBATIM -----
 
-[1.2-31] 来源文件（包内相对路径）：web-dist/assets/index-C4y9pPmb.js
------ BEGIN VERBATIM sha256=2ae650e87bfcc286caa799ed6a96bedfdd5489a9a5ac23b39766cd0f21fb92cf : KCC 内嵌许可块 31（来源：web-dist/assets/index-C4y9pPmb.js） -----
+[1.2-31] 来源文件（包内相对路径）：web-dist/assets/index-DLsfXCGS.js
+----- BEGIN VERBATIM sha256=2ae650e87bfcc286caa799ed6a96bedfdd5489a9a5ac23b39766cd0f21fb92cf : KCC 内嵌许可块 31（来源：web-dist/assets/index-DLsfXCGS.js） -----
 /**
 * @vue/shared v3.5.35
 * (c) 2018-present Yuxi (Evan) You and Vue contributors
@@ -408,13 +408,13 @@ https://github.com/jquery/jquery/blob/master/src/event.js
 **/
 ----- END VERBATIM -----
 
-[1.2-32] 来源文件（包内相对路径）：web-dist/assets/mermaid.core-DV-I-H1c.js, web-dist/assets/mermaidParser.worker-Dx4jPi9z.js
------ BEGIN VERBATIM sha256=ef1d667c660df52802eca787fbb25aeb0f24054f21015cdb1210f691033a3359 : KCC 内嵌许可块 32（来源：web-dist/assets/mermaid.core-DV-I-H1c.js, web-dist/assets/mermaidParser.worker-Dx4jPi9z.js） -----
+[1.2-32] 来源文件（包内相对路径）：web-dist/assets/mermaid.core-IEsl3iUO.js、web-dist/assets/mermaidParser.worker-Dx4jPi9z.js
+----- BEGIN VERBATIM sha256=ef1d667c660df52802eca787fbb25aeb0f24054f21015cdb1210f691033a3359 : KCC 内嵌许可块 32（来源：web-dist/assets/mermaid.core-IEsl3iUO.js、web-dist/assets/mermaidParser.worker-Dx4jPi9z.js） -----
 /*! @license DOMPurify 3.4.7 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.4.7/LICENSE */
 ----- END VERBATIM -----
 
-[1.2-33] 来源文件（包内相对路径）：web-dist/assets/mermaid.core-DV-I-H1c.js, web-dist/assets/mermaidParser.worker-Dx4jPi9z.js
------ BEGIN VERBATIM sha256=e907ce3718115c010d323828fab967fe56427f65aa84d1a92fd80a28e616ec93 : KCC 内嵌许可块 33（来源：web-dist/assets/mermaid.core-DV-I-H1c.js, web-dist/assets/mermaidParser.worker-Dx4jPi9z.js） -----
+[1.2-33] 来源文件（包内相对路径）：web-dist/assets/mermaid.core-IEsl3iUO.js、web-dist/assets/mermaidParser.worker-Dx4jPi9z.js
+----- BEGIN VERBATIM sha256=e907ce3718115c010d323828fab967fe56427f65aa84d1a92fd80a28e616ec93 : KCC 内嵌许可块 33（来源：web-dist/assets/mermaid.core-IEsl3iUO.js、web-dist/assets/mermaidParser.worker-Dx4jPi9z.js） -----
 /*! Bundled license information:
 
 js-yaml/dist/js-yaml.mjs:
@@ -422,8 +422,8 @@ js-yaml/dist/js-yaml.mjs:
 */
 ----- END VERBATIM -----
 
-[1.2-34] 来源文件（包内相对路径）：web-dist/assets/vue.runtime.esm-bundler-BHEeOpTe.js
------ BEGIN VERBATIM sha256=c699d09072aaf04f41088f7cb774965b0e2cb80429a6da96c3564c6c4bbdbc3a : KCC 内嵌许可块 34（来源：web-dist/assets/vue.runtime.esm-bundler-BHEeOpTe.js） -----
+[1.2-34] 来源文件（包内相对路径）：web-dist/assets/vue.runtime.esm-bundler-ji94a7So.js
+----- BEGIN VERBATIM sha256=c699d09072aaf04f41088f7cb774965b0e2cb80429a6da96c3564c6c4bbdbc3a : KCC 内嵌许可块 34（来源：web-dist/assets/vue.runtime.esm-bundler-ji94a7So.js） -----
 /**
 * vue v3.5.35
 * (c) 2018-present Yuxi (Evan) You and Vue contributors
@@ -431,8 +431,8 @@ js-yaml/dist/js-yaml.mjs:
 **/
 ----- END VERBATIM -----
 
-[1.2-35] 来源文件（包内相对路径）：web-dist/assets/wardley-L42UT6IY-BJFn8eDD.js, web-dist/assets/wardley-L42UT6IY-BzHhW_ND.js
------ BEGIN VERBATIM sha256=d976e8819ec4e9f88ec9db497426339b2a8227f74b5d0d947048670e645156ef : KCC 内嵌许可块 35（来源：web-dist/assets/wardley-L42UT6IY-BJFn8eDD.js, web-dist/assets/wardley-L42UT6IY-BzHhW_ND.js） -----
+[1.2-35] 来源文件（包内相对路径）：web-dist/assets/wardley-L42UT6IY-BJFn8eDD.js、web-dist/assets/wardley-L42UT6IY-CHrBuZbL.js
+----- BEGIN VERBATIM sha256=d976e8819ec4e9f88ec9db497426339b2a8227f74b5d0d947048670e645156ef : KCC 内嵌许可块 35（来源：web-dist/assets/wardley-L42UT6IY-BJFn8eDD.js、web-dist/assets/wardley-L42UT6IY-CHrBuZbL.js） -----
 /*! Bundled license information:
 
 lodash-es/lodash.js:
@@ -449,8 +449,8 @@ lodash-es/lodash.js:
 ----- END VERBATIM -----
 
 CSS 内嵌版权注释（web-dist 样式表）：
-来源文件：web-dist/assets/index-C9zHyOMj.css
------ BEGIN VERBATIM sha256=8cc0d360e2015cd788773d09ceecc0720ab4e392bd563bcb9dae8f0be2bf3434 : CSS 许可注释：web-dist/assets/index-C9zHyOMj.css -----
+来源文件：web-dist/assets/index-BLzcemc6.css
+----- BEGIN VERBATIM sha256=8cc0d360e2015cd788773d09ceecc0720ab4e392bd563bcb9dae8f0be2bf3434 : CSS 许可注释：web-dist/assets/index-BLzcemc6.css -----
 /*! PhotoSwipe main CSS by Dmytro Semenov | photoswipe.com */
 ----- END VERBATIM -----
 

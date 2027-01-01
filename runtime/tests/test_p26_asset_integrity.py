@@ -36,6 +36,9 @@ def gz_bytes(payload: bytes) -> bytes:
     return gzip.compress(payload, mtime=0)
 
 
+ENGINE = gz_bytes(b"ENGINE")
+
+
 class VerifyAssetsScriptTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -48,12 +51,13 @@ class VerifyAssetsScriptTest(unittest.TestCase):
         self.kh = gz_bytes(b"kimihome content v1")
         (self.assets / "runtime.pkg").write_bytes(self.rt)
         (self.assets / "kimihome.pkg").write_bytes(self.kh)
+        (self.assets / "engine.pkg").write_bytes(ENGINE)
         self.write_manifest()
 
     def write_manifest(self, rt_hash=None, kh_hash=None, extra=""):
         rt_hash = rt_hash or sha256(self.rt)
         kh_hash = kh_hash or sha256(self.kh)
-        text = f"{rt_hash}  runtime.pkg\n{kh_hash}  kimihome.pkg\n{extra}"
+        text = f"{rt_hash}  runtime.pkg\n{kh_hash}  kimihome.pkg\n{sha256(ENGINE)}  engine.pkg\n{extra}"
         self.manifest.write_text(text)
         (self.assets / "runtime.sha256").write_text(text)
 
@@ -70,11 +74,18 @@ class VerifyAssetsScriptTest(unittest.TestCase):
         self.assertIn("kimihome.pkg SHA-256 校验通过", p.stdout)
 
     def test_star_prefix_crlf_and_comments_pass(self):
-        raw = ("# comment\r\n" + sha256(self.rt) + " *runtime.pkg\r\n" + sha256(self.kh).upper() + " *kimihome.pkg\r\n").encode()
+        raw = ("# comment\r\n" + sha256(self.rt) + " *runtime.pkg\r\n" + sha256(self.kh).upper() + " *kimihome.pkg\r\n" + sha256(ENGINE) + " *engine.pkg\r\n").encode()
         self.manifest.write_bytes(raw)
         (self.assets / "runtime.sha256").write_bytes(raw)
         p = self.run_verify()
         self.assertEqual(p.returncode, 0, p.stderr)
+
+    def test_missing_or_wrong_engine_fails(self):
+        path = self.assets / "engine.pkg"
+        path.unlink()
+        self.assertNotEqual(self.run_verify().returncode, 0)
+        path.write_bytes(gz_bytes(b"tampered"))
+        self.assertNotEqual(self.run_verify().returncode, 0)
 
     def test_missing_runtime_pkg_fails_with_guidance(self):
         (self.assets / "runtime.pkg").unlink()
@@ -113,7 +124,7 @@ class VerifyAssetsScriptTest(unittest.TestCase):
     def test_manifest_conflicting_entries_fail_closed(self):
         self.write_manifest(extra=f"{sha256(self.kh)}  kimihome.pkg\n")
         (self.manifest).write_text(
-            f"{sha256(self.rt)}  runtime.pkg\n{sha256(self.kh)}  kimihome.pkg\n{'0'*64}  kimihome.pkg\n"
+            f"{sha256(self.rt)}  runtime.pkg\n{sha256(self.kh)}  kimihome.pkg\n{'0'*64}  kimihome.pkg\n{sha256(ENGINE)}  engine.pkg\n"
         )
         p = self.run_verify()
         self.assertNotEqual(p.returncode, 0)
@@ -221,7 +232,10 @@ class MockReleaseServer:
         kh_name = f"kimihome-{version_tag[1:]}.pkg"
         rt_url = f"{self.base}/dl/{rt_name}"
         kh_url = f"{self.base}/dl/{kh_name}"
-        assets = []
+        engine = f"engine-{version_tag[1:]}.pkg"
+        assets = [{"name": engine, "size": len(ENGINE), "browser_download_url": f"{self.base}/dl/{engine}"}]
+        self.files[f"/dl/{engine}"] = (200, {}, ENGINE)
+        self.files[f"/dl/{engine}.sha256"] = (200, {}, sha256(ENGINE).encode())
         if include_rt:
             assets.append({"name": rt_name, "size": len(rt_bytes), "browser_download_url": rt_url})
             self.files[f"/dl/{rt_name}"] = (200, {}, rt_bytes)
@@ -268,7 +282,7 @@ class FetchAssetsScriptTest(unittest.TestCase):
         self.trusted_kh = gz_bytes(b"TRUSTED-KIMIHOME-v8")
         self.old_rt = gz_bytes(b"LOCAL-OLD-RUNTIME")
         self.old_kh = gz_bytes(b"LOCAL-OLD-KIMIHOME")
-        self.trusted_manifest_text = f"{sha256(self.trusted_rt)}  runtime.pkg\n{sha256(self.trusted_kh)}  kimihome.pkg\n"
+        self.trusted_manifest_text = f"{sha256(self.trusted_rt)}  runtime.pkg\n{sha256(self.trusted_kh)}  kimihome.pkg\n{sha256(ENGINE)}  engine.pkg\n"
         self.reset_state(with_files=True, manifest_hashes=self.trusted_manifest_text)
 
     def reset_state(self, with_files=True, manifest_hashes=None, with_manifests=True):
@@ -279,6 +293,7 @@ class FetchAssetsScriptTest(unittest.TestCase):
             if mp.exists():
                 mp.unlink()
         if with_files:
+            (self.assets / "engine.pkg").write_bytes(b"old engine")
             (self.assets / "runtime.pkg").write_bytes(self.old_rt)
             (self.assets / "kimihome.pkg").write_bytes(self.old_kh)
         if with_manifests:
@@ -318,6 +333,19 @@ class FetchAssetsScriptTest(unittest.TestCase):
         self.assertEqual(self.manifest.read_text(), self.trusted_manifest_text)
         self.assertEqual(self.bundled_manifest.read_text(), self.trusted_manifest_text)
         self.assertIn("默认模式不修改任何清单文件", p.stdout)
+        self.assert_no_temp_artifacts()
+
+    def test_engine_cannot_self_authorize_or_publish_partial_assets(self):
+        self.srv.configure_release(self.trusted_rt, self.trusted_kh)
+        before = self.snapshot_state()
+        path = "/dl/engine-0.5.5-spdev.4.pkg"
+        wrong = gz_bytes(b"substitute")
+        self.srv.files[path] = (200, {}, wrong)
+        self.srv.files[path + ".sha256"] = (200, {}, sha256(wrong).encode())
+        p = self.run_fetch()
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("engine.pkg", p.stderr)
+        self.assertEqual(before, self.snapshot_state())
         self.assert_no_temp_artifacts()
 
     def test_02_arbitrary_older_tag_cannot_self_authorize(self):
@@ -364,7 +392,7 @@ class FetchAssetsScriptTest(unittest.TestCase):
         self.srv.configure_release(new_rt, new_kh)
         p = self.run_fetch(["--update-manifest"])
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        expected_m = f"{sha256(new_rt)}  runtime.pkg\n{sha256(new_kh)}  kimihome.pkg\n"
+        expected_m = f"{sha256(new_rt)}  runtime.pkg\n{sha256(new_kh)}  kimihome.pkg\n{sha256(ENGINE)}  engine.pkg\n"
         self.assertEqual(self.manifest.read_text(), expected_m)
         self.assertEqual(self.bundled_manifest.read_text(), expected_m)
         self.assertEqual((self.assets / "runtime.pkg").read_bytes(), new_rt)
@@ -477,8 +505,8 @@ class FetchAssetsScriptTest(unittest.TestCase):
 
     def test_09_injected_mv_failure_at_every_publication_stage_default_mode(self):
         bindir = self._install_mv_wrapper()
-        # 默认模式只发布 2 个目标：有旧文件 4 次 mv，无旧文件 2 次 mv
-        for with_files, max_calls in ((True, 4), (False, 2)):
+        self.srv.configure_release(self.trusted_rt, self.trusted_kh)
+        for with_files, max_calls in ((True, 6), (False, 3)):
             for fail_at in range(1, max_calls + 1):
                 self.reset_state(with_files=with_files)
                 before = self.snapshot_state()
@@ -495,6 +523,7 @@ class FetchAssetsScriptTest(unittest.TestCase):
                 if with_files:
                     self.assertEqual(after, before, f"rollback mismatch with pre-existing at mv call {fail_at}: {after[0]}")
                 else:
+                    self.assertNotIn("engine.pkg", after[1])
                     self.assertNotIn("runtime.pkg", after[1], f"leftover new runtime.pkg after failed publish {fail_at}")
                     self.assertNotIn("kimihome.pkg", after[1], f"leftover new kimihome.pkg after failed publish {fail_at}")
                     self.assertEqual(after[2], before[2])
@@ -502,8 +531,8 @@ class FetchAssetsScriptTest(unittest.TestCase):
 
     def test_10_injected_mv_failure_at_every_publication_stage_update_mode(self):
         bindir = self._install_mv_wrapper()
-        # --update-manifest 发布 4 个目标：有旧文件 8 次 mv，完全无旧文件 4 次 mv
-        for with_files, with_manifests, max_calls in ((True, True, 8), (False, False, 4), (False, True, 6)):
+        self.srv.configure_release(self.trusted_rt, self.trusted_kh)
+        for with_files, with_manifests, max_calls in ((True, True, 10), (False, False, 5), (False, True, 7)):
             for fail_at in range(1, max_calls + 1):
                 self.reset_state(with_files=with_files, with_manifests=with_manifests)
                 # with_manifests=False 时 --update-manifest 不要求预先有清单

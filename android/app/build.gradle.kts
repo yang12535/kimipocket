@@ -101,7 +101,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 }
 
 // ── P2-6 运行时资产完整性门禁（仅 release 打包路径）─────────────────
-// 干净源码缺 runtime.pkg / kimihome.pkg 或哈希不符时拒绝打出壳 release APK；
+// 干净源码缺 runtime.pkg / engine.pkg / kimihome.pkg 或哈希不符时拒绝打出壳 release APK；
 // 仅挂 preReleaseBuild，不影响 testDebugUnitTest / lintDebug / assembleDebug。
 val allowMissingRuntimeAssets = providers.gradleProperty("allowMissingRuntimeAssets")
     .map(String::toBoolean).getOrElse(false)

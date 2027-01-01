@@ -6,6 +6,8 @@
 - **编号说明**：问题 4 是 issue #36 评论 3 的微信导出 `messages.jsonl` 串行/误挂附件——它是 KimiPocket 自己的 `ChatTranscript.parse` 解析错误（本仓库自有 bug），属于永久修复，直接落在原生 `android/app/src/main/java/com/kimbox/ChatTranscript.kt` 等文件中，**故意不放进本目录、不需要日后拆除**。若合并转发卡片的内层文字与图片不在微信分享给出的 `EXTRA_TEXT` / `EXTRA_STREAM` 中（如本机实测的微信「邮件发送」空卡），本仓库无法从分享数据里凭空补回。问题 5 修的是上游 KCC 的工作区登记与目录信任门槛，属于上游兼容，故放在本目录。
 - 原生文件（`MainActivity.kt`、`RemoteControlActivity.kt`、`KimiService.kt`、`android/app/build.gradle.kts`）里**只保留极薄的挂点**，所有补丁实现、JS 脚本、测试与文档都在本目录。
 
+当前内置 KCC 2.12.0。完整设置的“扩展”入口已改为独立页面，手机端需让该页置于会话列表上方。回归测试覆盖点击插件搜索框及返回。下文旧版本基线保留用于追溯。
+
 ## 目录内容
 
 ```text
@@ -57,7 +59,7 @@ KCC 2.11.0 的新建会话草稿键为 `kimi-web.draft.__new__`。恢复草稿�
 
 ### 目录外的上游相关护栏（`externalUpstreamWorkarounds`，不随本目录删除）
 
-- #37 的平台适配位于 `runtime/hooks/usr/libexec/kimbox-marketplace.mjs`，只在 Android 上对内置 KCC 2.11.0 的两个市场函数同时生效。版本或锚点不符时沿用原版。官方支持 Android 并通过 CLI 列表、安装及校验回归后，移除 `KimiService` 的市场导入、`RuntimeEnvironment` 的专用 PATH、`RuntimePatches` 中这两个文件的下发和执行权限设置，再删除适配脚本、`kimbox-cli/kimi`、市场单测、CI 内对应的测试参数及清单记录。
+- #37 的平台适配位于 `runtime/hooks/usr/libexec/kimbox-marketplace.mjs`，只在 Android 上对 KCC 2.11.0 和 2.12.0 的两个市场函数同时生效。版本或锚点不符时沿用原版。官方支持 Android 并通过 CLI 列表、安装及校验回归后，移除 `KimiService` 的市场导入、`RuntimeEnvironment` 的专用 PATH、`RuntimePatches` 中这两个文件的下发和执行权限设置，再删除适配脚本、`kimbox-cli/kimi`、市场单测、CI 内对应的测试参数及清单记录。
 - `runtime/hooks/usr/libexec/kimbox-oauth-guard.mjs` 及其测试属于 OAuth 刷新/停机排空的运行时护栏，位于 `runtime/` 而非本目录。它在 `manifest.json` 的 `externalUpstreamWorkarounds` 中仅作**存在性与说明登记（tracked-only）**，所有 `removalProfiles`（包括 `remove_all_5_steps`）都**不会删除它**。
 - **切勿只删文件而留挂载参数**：引擎是通过 `KimiService` 的 `NODE_OPTIONS` / `--import` 挂载该文件的，若手动删除 `kimbox-oauth-guard.mjs` 而保留 `--import` 路径，Node 进程会因找不到模块直接启动失败。要退役它必须同时清理启动参数与对应测试。
 - 同理，`com.termux` → `com.kimbox` 等长 deb 重写与 `patch_runtime.py`（包管理地基）、微信解析（问题 4）、P0-1 通知协议、P0-2 引擎恢复与自愈收紧、P0-3 SemVer 更新检查、P1 遥测开关/`about:blank` 停机窗口缓解、P2-6 资产哈希门禁都属于 App 自有修复或永久集成，**不在本目录也不随本目录拆除**（见 `manifest.json` 的 `appOwnedOrPermanentExclusions`）。
@@ -550,11 +552,11 @@ upstream-compat/             # 替上游 KCC 打的临时兼容补丁独立目�
 **5. `DEVELOPMENT.md` — remove root DEVELOPMENT.md upstream-compat mention in whitelist note**
 将以下原文（`old`）替换为右侧新文本（`new`），代码块内容即精确字符串：
 ```kotlin
-OAuth 护栏与 `upstream-compat/` 页面注入均只在 **KCC 2.11.0** 上验证通过
+OAuth 护栏与 `upstream-compat/` 页面注入已适配 **KCC 2.12.0**
 ```
 替换为：
 ```kotlin
-OAuth 护栏与前端兼容逻辑均只在 **KCC 2.11.0** 上验证通过
+OAuth 护栏与前端兼容逻辑已适配 **KCC 2.12.0**
 ```
 
 **6. `DEVELOPMENT.md` — remove settings hierarchy bullet mention of autoTrust row**

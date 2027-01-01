@@ -319,7 +319,7 @@
         "runtime/hooks/usr/libexec/kimbox-cli/kimi",
         "runtime/tests/marketplace.test.mjs"
       ],
-      "summary": "仅限 Android 上的 KCC 2.11.0。官方市场识别 Android 并能安装 CLI 插件后，按 README 同时移除引擎和终端挂载。"
+      "summary": "仅限 Android 上的 KCC 2.11.0 和 2.12.0。官方市场识别 Android 并能安装 CLI 插件后，按 README 同时移除引擎和终端挂载。"
     }
   ],
   "appOwnedOrPermanentExclusions": [
@@ -1115,8 +1115,8 @@
         "op": "replaceOnce",
         "path": "DEVELOPMENT.md",
         "label": "remove root DEVELOPMENT.md upstream-compat mention in whitelist note",
-        "old": "OAuth 护栏与 `upstream-compat/` 页面注入均只在 **KCC 2.11.0** 上验证通过",
-        "new": "OAuth 护栏与前端兼容逻辑均只在 **KCC 2.11.0** 上验证通过"
+        "old": "OAuth 护栏与 `upstream-compat/` 页面注入已适配 **KCC 2.12.0**",
+        "new": "OAuth 护栏与前端兼容逻辑已适配 **KCC 2.12.0**"
       },
       {
         "op": "replaceOnce",

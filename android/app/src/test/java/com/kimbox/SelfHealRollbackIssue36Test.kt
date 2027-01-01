@@ -24,6 +24,7 @@ class SelfHealRollbackIssue36Test {
     private companion object {
         // 固定最小 tar.gz 与独立写死的哈希，避免测试用被测实现生成可信基线。
         val SOURCE_ONLY_PACKAGES = mapOf(
+            "engine.pkg" to Base64.getDecoder().decode("H4sIAAAAAAACA+3VMQ6CMBSA4R7FCwgFLD1PFaKg1MaWaGK8uw06GDeNwsD/La95S6e/dWazN9s6dY+ZtP5oxY/JSCs1zOh9RvnLOe6zrMwzsZBiBL0P5hSvF/N0vQnM2LP7tGp8SDvT2KRr/fT960LRP/1j1P6Nc3/I/5v+leb/p3+M1v+5Xi+HN6CxVX1JdqE7TNh/IVcl/dM/AAAAAAAAAAAAPnUHf8TgpQAoAAA="),
             "runtime.pkg" to Base64.getDecoder().decode(
                 "H4sIAAAAAAAC/+3V3QqCMBiA4R13Fd6AuulmlxNZC4RS2E94+c2OQujQUfg+MDZ2soPx8kXv6sqF09M6P0yj2IJMOq3fe7Lek/bjnO6VPMpGFFJkEH04u6IQO6XkQWC/Yuq/H8Z6nK52qzeWqI/GfO9f6XX/qtX0n8NtmEN0ttzy//Hb/d+HflnBukecSzvbS+WnnPNfred/Y0xH/zn7T/9PDAAAAAAAAAAAAADwx17lNx0IACgAAA==",
             ),
@@ -32,12 +33,13 @@ class SelfHealRollbackIssue36Test {
             ),
         )
         val SOURCE_ONLY_HASHES = mapOf(
+            "engine.pkg" to "0efd0c780a48774f27f46f82c85b4cbbdb124067cc8573c571d9f7eb3cbfb15c",
             "runtime.pkg" to "cbeca8225af969dd1b5641ce25dc62fe5cf96a6dd8c6de41a6becdbe81eec89c",
             "kimihome.pkg" to "1262a7d8a247d69a7a06029be9ce2d03d5866dd55aab2eff14bb6144d348e81d",
         )
     }
 
-    // 纯源码 CI 没有两个 .pkg。只为本测试挂载固定的小型 tar.gz 资产和固定哈希清单，
+    // 纯源码 CI 没有三个 .pkg。只为本测试挂载固定的小型 tar.gz 资产和固定哈希清单，
     // 让生产校验逻辑照常执行；带完整构建资产时直接使用原包。
     @Before
     fun supplySourceOnlyFixtures() {
@@ -465,6 +467,11 @@ class SelfHealRollbackIssue36Test {
         File(dir, ".rt_version").writeText("10\n")
         File(dir, "bin/node").apply { writeText("node-binary"); assertTrue(setExecutable(true, true)) }
         File(dir, "lib/libtermux-exec.so").writeText("lib-binary")
+        // 已有可运行的自装 KCC，恢复时不应替换它或要求新的解压空间。
+        val engine = File(dir, EngineInstaller.RELATIVE)
+        File(engine, "dist").mkdirs()
+        File(engine, "dist/main.mjs").writeText("custom")
+        File(engine, "package.json").writeText("{}")
         File(dir, "bin/legacy-sentinel").writeText(sentinel)
         return dir
     }

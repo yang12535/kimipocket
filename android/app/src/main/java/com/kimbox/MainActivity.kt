@@ -1030,7 +1030,7 @@ class MainActivity : Activity() {
                 "护栏未生效（unsupported_engine）：当前引擎 bundle 与护栏锚点不匹配，引擎已原样运行（fail-open）。\n\n" +
                     "风险：退出/重启时若恰有 OAuth 凭据换发在途，刷新令牌可能未落盘导致下次掉登录（取决于服务端轮换策略，非 100% 必现）。\n\n" +
                     "建议：不要在 App 内随意 npm i -g 自升级引擎。若刚手动升级引擎后失配，可在「本机终端」执行 " +
-                    "npm i -g @moonshot-ai/kimi-code@2.11.0 回到已验证版本后重启引擎；回退前请勿频繁退出登录。"
+                    "npm i -g @moonshot-ai/kimi-code@2.12.0 回到已验证版本后重启引擎；回退前请勿频繁退出登录。"
             OAuthGuardStatus.State.UNKNOWN -> "暂未在 kimi.log 尾部读到 [kimbox-oauth] 加载记录（引擎可能尚未启动或日志已被截断）。"
         }
         val logs = OAuthGuardStatus.recentGuardLines(tail)

@@ -27,6 +27,9 @@ const context = vm.createContext({
   startServer: async () => ({ host: 'localhost', port: 0, close: async () => {} }),
   createKimiCodeHostIdentity: () => ({}), track: noop, shutdownTelemetry: async () => {}, CLI_SHUTDOWN_TIMEOUT_MS: 100,
 });
+// 2.12 dynamically imports the server. Keep the real shutdown path and stub only the server transport.
+context.init_src = noop;
+context.src_exports$1 = { createServerLogger: context.createServerLogger, startServer: context.startServer };
 context[Symbol.for('kimbox.oauth.lifecycle.v1')] = createGuard({ log: noop });
 vm.runInContext(source.slice(classStart, classEnd) + '\n' + source.slice(serverStart, serverEnd), context);
 let token = { accessToken: 'synthetic-access', refreshToken: 'old-synthetic-token', expiresAt: 1, expiresIn: 900 };

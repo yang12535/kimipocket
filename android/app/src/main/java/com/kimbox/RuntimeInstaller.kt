@@ -14,11 +14,12 @@ import java.util.zip.GZIPInputStream
 /**
  * 把 assets 里的 .pkg（gzip 压缩的 tar）解到应用私有目录。
  * runtime.pkg -> filesDir/   (顶层是 usr/)
+ * engine.pkg -> usr/lib/node_modules/@moonshot-ai/kimi-code/（由 EngineInstaller 切换）
  * kimihome.pkg -> filesDir/home/  (顶层是 .kimi-code/)
  */
 object RuntimeInstaller {
 
-    // 每次 runtime.pkg 内容变化时 +1，触发已装机型的重解压（不动 home/，不影响登录态）
+    // 基础 usr/ 升级才 +1。本次仅拆出 KCC，原 v10 直接走独立引擎迁移。
     private const val RUNTIME_VERSION = 10
 
     // home/ 种子文件版本号：当种子内容变化时 +1，触发已装机型的覆盖更新（仅限用户未修改的文件）。
@@ -248,6 +249,7 @@ object RuntimeInstaller {
             marker.readText().trim().toIntOrNull()
         } catch (_: IOException) { null }
         if (!forceReinstall && installed == RUNTIME_VERSION && missingRuntimeCriticalFile(usr) == null) {
+            if (extractNewRuntime == null) EngineInstaller.ensure(ctx, usr, availableBytes)
             RuntimePatches.install(ctx)
             return
         }
@@ -259,6 +261,7 @@ object RuntimeInstaller {
 
         // 在退役旧 usr/ 之前先验证 APK 内 runtime.pkg 的 SHA-256，避免坏包导致旧环境被清掉后新环境也解不出
         AssetHashVerifier.verifyAsset(ctx, "runtime.pkg", runtimePkgOpener)
+        if (extractNewRuntime == null) AssetHashVerifier.verifyAsset(ctx, "engine.pkg")
 
         // 只有完整旧树才作为可回滚备份（usr.backup-*）；不完整 usr 只隔离保留到 usr.partial-*，绝不当作旧环境恢复。
         val usrExistsAtSwap = pathExistsNoFollow(usr)
@@ -316,7 +319,10 @@ object RuntimeInstaller {
         KimiState.status = if (installed == null) "首次运行：正在部署运行环境…" else "运行环境升级：正在部署新环境…"
         try {
             if (extractNewRuntime != null) extractNewRuntime()
-            else extractTarGz(ctx, "runtime.pkg", ctx.filesDir, verifiedAlready = true)
+            else {
+                extractTarGz(ctx, "runtime.pkg", ctx.filesDir, verifiedAlready = true)
+                EngineInstaller.ensure(ctx, usr, free, verified = true)
+            }
             missingRuntimeCriticalFile(usr)?.let { (path, _) ->
                 throw IOException("新运行环境关键文件不可用：usr/$path")
             }
@@ -622,7 +628,7 @@ object RuntimeInstaller {
         return null
     }
 
-    private fun extractTarGz(ctx: Context, asset: String, dest: File, verifiedAlready: Boolean = false) {
+    internal fun extractTarGz(ctx: Context, asset: String, dest: File, verifiedAlready: Boolean = false) {
         if (!verifiedAlready) AssetHashVerifier.verifyAsset(ctx, asset)
         val destCanon = dest.canonicalPath
         ctx.assets.open(asset).use { raw ->

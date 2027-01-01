@@ -69,9 +69,11 @@ test('terminal launcher follows the bundled entry, preserving arguments and unsu
       env: { PATH: process.env.PATH, HOME: prefix, PREFIX: prefix, NODE_OPTIONS: '--import=' + pathToFileURL(platform) },
     }));
   }
-  for (const version of ['2.11.0', '2.12.0']) {
+  await copyFile(entry, join(pkg, 'dist/app.mjs'));
+  for (const version of ['2.11.0', '2.12.0', '9.0.0']) {
+    if (version === '2.12.0') await writeFile(entry, "await import('./app.mjs');");
     await writeFile(join(pkg, 'package.json'), JSON.stringify({ name: '@moonshot-ai/kimi-code', version }));
-    const supported = version === '2.11.0';
+    const supported = version !== '9.0.0';
     assert.deepEqual(run(), [supported, supported, 'android', 'a b', '--version']);
   }
   await rm(join(prefix, 'bin/kimi'));

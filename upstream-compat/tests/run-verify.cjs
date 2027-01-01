@@ -12,7 +12,7 @@
  *   npm run verify:all                                  # 依次运行上述两项（隔离模式）
  *
  * 可选环境变量：
- *   KIMI_BIN        kimi CLI 路径或入口 main.mjs（默认 PATH 上的 kimi；已验证基线 KCC 2.11.0）
+ *   KIMI_BIN        kimi CLI 路径或入口 main.mjs（默认 PATH 上的 kimi；已验证基线 KCC 2.12.0）
  *   CHROME_BIN      Chrome/Chromium 可执行文件路径（默认 /usr/bin/google-chrome）
  *   PLAYWRIGHT_CORE 自定义 playwright-core 路径（默认本目录 npm ci 安装的 node_modules/playwright-core）
  *   ENGINE_BASE / TOKEN_FILE  keyboard 专用的外部隔离引擎 loopback 地址与 token 文件（两者须同时设置；
@@ -35,7 +35,7 @@ const REPO_ROOT = path.resolve(HERE, '../..');
 const WORK_PARENT = path.resolve(REPO_ROOT, '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(HERE, 'package.json'), 'utf8'));
 const EXPECTED_PLAYWRIGHT = PKG.dependencies['playwright-core'];
-const BASELINE_KCC = '2.11.0';
+const BASELINE_KCC = '2.12.0';
 
 const KIMI_BIN = process.env.KIMI_BIN || 'kimi';
 const CHROME_BIN = process.env.CHROME_BIN || '/usr/bin/google-chrome';
