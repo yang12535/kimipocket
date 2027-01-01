@@ -286,7 +286,7 @@ class PipelineTests(OfflineTestCase):
             p = write_fake_apk(tmp_root, f"l-{run['run_number']}.apk", b"0" * 1000)
             return meta_for(run, 1000, sha=HASH_A), p
 
-        def fake_old(run, tmp_root, cached):
+        def fake_old(run, tmp_root, cached, allow_host=True, fallback_desc=''):
             p = write_fake_apk(tmp_root, f"o-{run['run_number']}.apk", b"1" * 1000)
             return meta_for(run, 1000, desc=f"说明 {run['run_number']}", sha=HASH_B), p
 
@@ -331,7 +331,7 @@ class PipelineTests(OfflineTestCase):
             def fake_latest(run, tmp_root, cached):
                 return meta_for(run, 900, sha=HASH_A), write_fake_apk(tmp_root, "l.apk", b"0" * 900)
 
-            def fake_old(run, tmp_root, cached):
+            def fake_old(run, tmp_root, cached, allow_host=True, fallback_desc=''):
                 return meta_for(run, 900, sha=HASH_B), write_fake_apk(tmp_root, f"o-{run['run_number']}.apk", b"0" * 900)
 
             with mock.patch.multiple(
@@ -356,7 +356,7 @@ class PipelineTests(OfflineTestCase):
             cmp_res.update(total_commits=1, prs=[{"number": 7, "title": "旧 PR", "body": "原文"}])
             with mock.patch.multiple(
                 st, SITE=site, stage_latest=mock.Mock(side_effect=fake_latest),
-                stage_hosted_old=mock.Mock(side_effect=FileNotFoundError("expired")),
+                stage_hosted_old=mock.Mock(side_effect=lambda r, tr, c, a=True, fd="": (st.cached_only_meta(c, fd), None)),
             ), mock.patch.object(st, "compute_changes", return_value=cmp_res), contextlib.redirect_stdout(io.StringIO()):
                 entries = st.build_entries(runs, {})
                 st.render(entries)
@@ -378,7 +378,7 @@ class PipelineTests(OfflineTestCase):
             def fake_latest(run, tmp_root, cached):
                 return meta_for(run, 500, sha=HASH_A), write_fake_apk(tmp_root, "l.apk", b"0" * 500)
 
-            def fake_old(run, tmp_root, cached):
+            def fake_old(run, tmp_root, cached, allow_host=True, fallback_desc=''):
                 return meta_for(run, 500, sha=HASH_B), write_fake_apk(tmp_root, f"o-{run['run_number']}.apk", b"0" * 500)
 
             cmp_res = fake_cmp_result(None)
@@ -471,7 +471,7 @@ class CodexReviewRegressionTests(OfflineTestCase):
         def fake_latest(run, tmp_root, cached):
             return meta_for(run, 10, sha=HASH_A), write_fake_apk(tmp_root, "l.apk", b"0" * 10)
 
-        def fake_old(run, tmp_root, cached):
+        def fake_old(run, tmp_root, cached, allow_host=True, fallback_desc=''):
             return meta_for(run, 10, sha=HASH_B), write_fake_apk(tmp_root, "o.apk", b"0" * 10)
 
         with tempfile.TemporaryDirectory() as tmp, \
@@ -668,13 +668,25 @@ class HistoryCacheTrustTests(OfflineTestCase):
                     st.main()
             self.assertEqual((site / "index.html").read_text(encoding="utf-8"), "ORIGINAL TEMPLATE")
 
-    def test_5_uncached_artifact_expired_recovers_from_pages_cdn_via_verify(self):
+    def test_5_no_cached_sha_does_not_guess_cdn_when_artifact_expired(self):
+        # Without exact-attempt cached sha256 and with artifact expired, an unproven CDN file
+        # at /builds/<run_id>/ must not be adopted (could belong to a different run_attempt).
+        run5 = make_run(2005, 5, sha="5" * 40)
+        urls = {f"{st.PAGES_BASE_URL}/builds/2005/kimipocket.apk": b"SOME-CDN-APK"}
+        with mock.patch.multiple(
+            st, find_live_artifact=mock.Mock(return_value=None),
+            curl_download=mock.Mock(side_effect=lambda u, d, timeout=240: Path(d).write_bytes(urls[u])),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                meta, tmp_apk = st.stage_hosted_old(run5, tmp, cached=None)
+        self.assertIsNone(tmp_apk)
+        self.assertEqual(meta["version"], "")
+
+    def test_5_cached_sha_recovers_from_pages_cdn_and_rejects_wrong_bytes(self):
         run5 = make_run(2005, 5, sha="5" * 40)
         good_bytes = b"REAL-SIGNED-CI-5-APK"
-
-        urls = {
-            f"{st.PAGES_BASE_URL}/builds/2005/kimipocket.apk": good_bytes,
-        }
+        good_sha = hashlib.sha256(good_bytes).hexdigest()
+        urls = {f"{st.PAGES_BASE_URL}/builds/2005/kimipocket.apk": good_bytes}
 
         def fake_curl(url, dest, timeout=240):
             if url not in urls:
@@ -684,43 +696,161 @@ class HistoryCacheTrustTests(OfflineTestCase):
 
         def fake_verify(apk, number):
             if Path(apk).read_bytes() != good_bytes or number != 5:
-                raise ValueError("Unexpected APK signer or build number")
+                raise ValueError("Unexpected APK bytes")
             return "0.6.0+ci.5"
 
+        cached = st.sanitize_cached_entry(make_entry(run_id=2005, run_number=5, sha=run5["head_sha"], sha256=good_sha, description="缓存说明"))
         with mock.patch.multiple(
-            st, find_live_artifact=mock.Mock(return_value=None),  # GitHub artifact expired!
+            st, find_live_artifact=mock.Mock(return_value=None),
             curl_download=mock.Mock(side_effect=fake_curl), verify=mock.Mock(side_effect=fake_verify),
-        ), contextlib.redirect_stdout(io.StringIO()):
+        ):
             with tempfile.TemporaryDirectory() as tmp:
-                meta, tmp_apk = st.stage_hosted_old(run5, tmp, cached={})
+                meta, tmp_apk = st.stage_hosted_old(run5, tmp, cached, allow_host=True)
         self.assertIsNotNone(tmp_apk)
-        self.assertEqual(meta["version"], "0.6.0+ci.5")
-        self.assertEqual(meta["sha256"], hashlib.sha256(good_bytes).hexdigest())
+        self.assertEqual(meta["sha256"], good_sha)
+        self.assertEqual(meta["description"], "缓存说明")
 
-    def test_5_fake_apk_on_pages_cdn_rejected_without_expected_sha(self):
+    def test_5_wrong_cdn_bytes_fall_back_to_artifact_and_never_leave_bad_file(self):
         run5 = make_run(2005, 5, sha="5" * 40)
-        urls = {f"{st.PAGES_BASE_URL}/builds/2005/kimipocket.apk": b"FORGED-APK"}
+        good_bytes = b"REAL-ARTIFACT-APK-CI5"
+        good_sha = hashlib.sha256(good_bytes).hexdigest()
+        urls = {f"{st.PAGES_BASE_URL}/builds/2005/kimipocket.apk": b"TAMPERED"}
 
         def fake_curl(url, dest, timeout=240):
+            if url not in urls:
+                raise subprocess.CalledProcessError(22, ["curl", url])
             Path(dest).parent.mkdir(parents=True, exist_ok=True)
             Path(dest).write_bytes(urls[url])
 
         def fake_verify(apk, number):
-            raise ValueError("Unexpected APK signer")
+            if Path(apk).read_bytes() != good_bytes:
+                raise ValueError("Unexpected APK signer")
+            return "0.6.0+ci.5"
 
         def fake_extract(run, artifact, apk):
-            Path(apk).write_bytes(b"ALSO-FORGED-ARTIFACT")
-            return None
+            Path(apk).parent.mkdir(parents=True, exist_ok=True)
+            Path(apk).write_bytes(good_bytes)
+            return {"description": "来自最新artifact的说明"}
 
+        cached = st.sanitize_cached_entry(make_entry(run_id=2005, run_number=5, sha=run5["head_sha"], sha256=good_sha))
         with mock.patch.multiple(
             st, find_live_artifact=mock.Mock(return_value={"id": 77}),
             extract_artifact=mock.Mock(side_effect=fake_extract),
             curl_download=mock.Mock(side_effect=fake_curl), verify=mock.Mock(side_effect=fake_verify),
         ):
-            # Both Pages candidates fail verify(); live artifact also fails verify() -> raises ValueError
             with tempfile.TemporaryDirectory() as tmp:
-                with self.assertRaises(ValueError):
-                    st.stage_hosted_old(run5, tmp, cached={})
+                meta, tmp_apk = st.stage_hosted_old(run5, tmp, cached, allow_host=True)
+        self.assertIsNotNone(tmp_apk)
+        self.assertEqual(meta["sha256"], good_sha)
+        self.assertEqual(meta["description"], "来自最新artifact的说明")
+
+
+class CodexRoundThreeTests(OfflineTestCase):
+    def setUp(self):
+        super().setUp()
+        buf = contextlib.redirect_stdout(io.StringIO())
+        buf.__enter__()
+        self.addCleanup(buf.__exit__, None, None, None)
+
+    def test_6_transient_cdn_failure_for_previously_hosted_apk_aborts_deploy(self):
+        # history.json trusted and says run 1 was hosted on Pages; run 1's GitHub artifact expired;
+        # CDN download fails (simulated timeout); deploy MUST abort, preserving live Pages site.
+        old_bytes = b"ONLY-SURVIVING-COPY-OF-CI1"
+        old_sha = hashlib.sha256(old_bytes).hexdigest()
+        runs = [make_run(2002, 2, sha=SHA2), make_run(2001, 1, sha=SHA1)]
+
+        cached1 = st.sanitize_cached_entry(make_entry(
+            run_id=2001, run_number=1, sha=SHA1, version="0.6.0+ci.1", sha256=old_sha, size_bytes=len(old_bytes), apk_hosted=True,
+        ))
+        cache = {(2001, 1): cached1}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp) / "site"
+            (site / "builds" / "2001").mkdir(parents=True)
+            (site / "index.html").write_text("PREVIOUS SITE INDEX", encoding="utf-8")
+            (site / "builds" / "2001" / "kimipocket.apk").write_bytes(old_bytes)
+
+            with mock.patch.multiple(
+                st, SITE=site, selected=mock.Mock(),  # placeholder overridden below
+            ) if False else mock.patch.multiple(
+                st, SITE=site,
+                select_runs=mock.Mock(return_value=runs),
+                load_previous_cache=mock.Mock(return_value=(cache, True)),
+                find_live_artifact=mock.Mock(side_effect=lambda r: {"id": 9} if r["run_number"] == 2 else None),
+                extract_artifact=mock.Mock(side_effect=lambda r, a, d: (Path(d).write_bytes(b"NEW-CI2-APK"), {"description": "新版"})[1]),
+                verify=mock.Mock(side_effect=lambda apk, n: f"0.6.0+ci.{n}"),
+                curl_download=mock.Mock(side_effect=subprocess.CalledProcessError(28, ["curl", "timeout"])),
+            ):
+                with self.assertRaises(st.HistoryPreservationError):
+                    st.main()
+
+            # Old Pages files in local site/ staging were not replaced with a stripped history.
+            self.assertEqual((site / "index.html").read_text(encoding="utf-8"), "PREVIOUS SITE INDEX")
+            self.assertEqual((site / "builds" / "2001" / "kimipocket.apk").read_bytes(), old_bytes)
+
+    def test_7_rerun_new_attempt_reads_its_own_artifact_not_attempt1_cdn_apk(self):
+        # Run id=3005 run_number=5 had attempt 1 hosted at /ci/builds/3005/ with APK_A and desc A.
+        # Now attempt 2 is latest (or historical) — cache key (3005, 2) misses.
+        # Attempt 2 artifact IS live with build-info description B and APK_B bytes.
+        apk_a = b"ATTEMPT-1-APK-BYTES"
+        apk_b = b"ATTEMPT-2-APK-BYTES"
+        sha_b = hashlib.sha256(apk_b).hexdigest()
+
+        run5_att2 = make_run(3005, 5, attempt=2, sha=SHA3)
+        run4 = make_run(3004, 4, sha=SHA4)
+        # Put run 5 attempt 2 as non-latest (run 6 newest) to exercise build_entries historical path
+        run6 = make_run(3006, 6, sha="6" * 40)
+
+        def fake_find(run):
+            if run["run_number"] == 6:
+                return {"id": 6006}
+            if run["run_number"] == 5:
+                return {"id": 5005}  # attempt-2 artifact live
+            return None
+
+        def fake_extract(run, artifact, apk):
+            Path(apk).parent.mkdir(parents=True, exist_ok=True)
+            Path(apk).write_bytes(apk_b if run["run_number"] == 5 else b"RUN-6-APK")
+            desc = "第二次运行的说明" if run["run_number"] == 5 else "第六次说明"
+            return {"description": desc}
+
+        def fake_verify(apk, number):
+            return f"0.6.0+ci.{number}"
+
+        c_att1 = st.sanitize_cached_entry(dict(
+            make_entry(run_id=3005, run_number=5, run_attempt=1, sha=SHA3, version="0.6.0+ci.5",
+                       sha256=hashlib.sha256(apk_a).hexdigest(), description="第一次运行的说明"),
+            apk_hosted=True,
+        ))
+        cache = {(3005, 1): c_att1}
+
+        def fake_curl(url, dest, timeout=240):
+            # CDN /ci/builds/3005/ still holds attempt 1's APK — must NOT be used for attempt 2!
+            if url.endswith("/builds/3005/kimipocket.apk"):
+                Path(dest).write_bytes(apk_a)
+                return
+            raise subprocess.CalledProcessError(22, ["curl", url])
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.multiple(
+                 st, SITE=Path(tmp) / "site",
+                 find_live_artifact=mock.Mock(side_effect=fake_find),
+                 extract_artifact=mock.Mock(side_effect=fake_extract),
+                 verify=mock.Mock(side_effect=fake_verify),
+                 curl_download=mock.Mock(side_effect=fake_curl),
+                 stage_latest=mock.Mock(side_effect=lambda r, tr, c: (
+                     {"version": "0.6.0+ci.6", "sha256": "6" * 64, "size_bytes": 8, "description": "第六次说明"},
+                     write_fake_apk(tr, "l6.apk", b"RUN-6-APK"),
+                 )),
+             ), mock.patch.object(st, "compute_changes", side_effect=lambda r, p: fake_cmp_result(p)):
+            entries = st.build_entries([run6, run5_att2], cache)
+            saved_apk_bytes = (Path(tmp) / "site" / "builds" / "3005" / "kimipocket.apk").read_bytes()
+
+        e5 = entries[1]
+        self.assertEqual(e5["sha256"], sha_b)  # attempt 2's sha, NOT attempt 1's
+        self.assertNotEqual(e5["sha256"], hashlib.sha256(apk_a).hexdigest())
+        self.assertEqual(e5["description"], "第二次运行的说明")
+        self.assertEqual(saved_apk_bytes, apk_b)
 
 
 if __name__ == "__main__":
